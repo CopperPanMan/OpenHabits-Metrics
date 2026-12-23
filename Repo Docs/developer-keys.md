@@ -30,6 +30,8 @@ Optional `timezone` takes an IANA timezone name. Optional `clientNow` takes an o
 
 Old personal helper keys and server `start_timer`/`stop_timer` metric types are not supported by the current dispatcher. Timer clients submit elapsed values to a duration metric; see [schema migration](metric-schema-migration.md).
 
+The optional [Logger Menu](guides/logger.md) adds `loggerMenu` to a successful `config_snapshot` when enabled. This versioned field includes ordered items, metric input metadata and the completion-order setting. Without the feature the response is unchanged. [Shortcut inputs](guides/build-your-own-shortcuts.md) are handled on the phone and do not add API keys.
+
 ## Recording values and responses
 
 Use JSON numbers for number metrics and strings for text/duration values. Number metrics require an explicit value, including `1` for completion recipes; omitted/null numbers are rejected. Timestamps record the current time without needing a value. Text and duration metrics require a value. Durations use `HH:MM:SS`. IDs must exist in the applied configuration and Sheet rows; public logging does not create missing rows.

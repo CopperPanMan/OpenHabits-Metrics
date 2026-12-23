@@ -1,0 +1,351 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+const { loadEditor } = require('./helpers/config_editor_fixture');
+const { createFixture } = require('./helpers/apps_script_fixture');
+const source = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+const logger = source('OpenHabits Logger.js');
+const api = vm.createContext({ Date, JSON });
+vm.runInContext(logger.slice(0, logger.indexOf("if (typeof Script !==")), api);
+const plain = value => JSON.parse(JSON.stringify(value));
+const metrics = [
+  { metricID: 'floss', displayName: 'Floss', dataType: 'timestamp' },
+  { metricID: 'rating', displayName: 'Day', dataType: 'number', loggerPrompt: 'Day 1–10' },
+  { metricID: 'note', displayName: 'Notes', dataType: 'text' },
+  { metricID: 'water', displayName: 'Water', dataType: 'number', recordType: 'add' },
+  { metricID: 'done', displayName: 'Task', dataType: 'number', inputMode: 'completion' },
+  { metricID: 'work_time', displayName: 'Work', dataType: 'duration', recordType: 'add' },
+  { metricID: 'reading', displayName: 'Read', dataType: 'duration', recordType: 'add' }
+];
+const items = [
+  { id: 'night', name: 'Evening', action: 'log', fields: ['floss','rating','note'].map(metricID => ({metricID})) },
+  { id: 'glass', action: 'log', fields: [{metricID: 'water', value: 1}] },
+  { id: 'task', action: 'log', fields: [{metricID: 'done'}] },
+  { id: 'work', action: 'timer', metricID: 'work_time', onStart: 'Start focus', onStop: 'Log interval' },
+  { id: 'read', action: 'timer', metricID: 'reading' },
+  { id: 'health', action: 'shortcut', shortcut: 'Log Weight', input: 'lb' }
+];
+
+function setup(menu) {
+  const f = createFixture({metrics, config: menu ? {loggerMenu: menu} : {}});
+  const original = f.context.openHabitsLoadAppConfig_;
+  for (const file of ['Lockouts.gs','SetupV2.gs']) vm.runInContext(source(file), f.context);
+  f.context.openHabitsLoadAppConfig_ = original;
+  return f;
+}
+
+test('legacy config and snapshot unchanged, optional snapshot validated and stripped of unrelated fields', () => {
+  const legacy = setup();
+  const enhanced = setup({version: 1, items: plain(items), secret: 'omit'});
+  enhanced.config.loggerMenu.items[1].extra = 'omit';
+  const first = legacy.post(null, 'config_snapshot');
+  const {loggerMenu, ...rest} = enhanced.post(null, 'config_snapshot');
+  assert.deepEqual(first, rest);
+  assert.deepEqual(loggerMenu.items, items);
+  assert.equal(loggerMenu.completedLast, false);
+  assert.equal(loggerMenu.metrics[1].prompt, 'Day 1–10');
+  assert.doesNotMatch(JSON.stringify(loggerMenu), /omit|scriptProperties|notion/);
+  assert.deepEqual(enhanced.counts.writes, []);
+  assert.equal(enhanced.context.openHabitsValidateConfig_(enhanced.config).ok, true);
+  for (const invalid of [
+    { ...items[0], id: 'work' }, { ...items[0], fields: [{metricID:'floss', value:1}] },
+    { ...items[0], fields: [{metricID:'missing'}] }, { ...items[0], fields: [{metricID:'note'}, {metricID:'note'}] },
+    { ...items[0], fields: [{metricID:'water', value:'2'}] }, { ...items[3], metricID:'rating' },
+    { ...items[3], onStop:'OpenHabits' }, { ...items[5], shortcut:'' }
+  ]) {
+    enhanced.config.loggerMenu.items = [invalid, items[3]];
+    assert.equal(enhanced.context.openHabitsValidateConfig_(enhanced.config).ok, false);
+    assert.deepEqual(enhanced.post(null, 'config_snapshot'), first);
+  }
+});
+
+test('editor creates menu once, preserves independent references and stable IDs through moves, renames, undo and deletion', () => {
+  const e = loadEditor();
+  e.setState({metricSettings: plain(metrics)});
+  const cfg = () => e.getState();
+  assert.equal(cfg().loggerMenu, undefined);
+  e.withHistory(e.enableLogger);
+  const rows = () => cfg().loggerMenu.items;
+  assert.deepEqual(Array.from(rows(), i => i.id), metrics.map(m => m.metricID));
+  assert.equal(rows()[5].action, 'timer');
+  e.withHistory(() => rows().push(plain(items[0])));
+  const rating = cfg().metricSettings[1];
+  for (const id of ['', 'water', 'score']) e.setMetricId(rating, id);
+  assert.equal(rows()[1].id, 'rating');
+  assert.equal(rows()[1].fields[0].metricID, 'score');
+  assert.equal(rows()[3].fields[0].metricID, 'water');
+  assert.equal(rows().at(-1).fields[1].metricID, 'score');
+  e.withHistory(() => e.dropEntry('logger', {key:e.itemUiKey(rows().at(-1))},
+    {kind:'item', key:e.itemUiKey(rows()[0]), after:false}));
+  assert.equal(rows()[0].id, 'night');
+  e.withHistory(() => rows().splice(0,1));
+  assert.equal(cfg().metricSettings.length, metrics.length);
+  e.undo();
+  assert.equal(rows()[0].id, 'night');
+  assert.deepEqual(Array.from(e.validateState()), []);
+  rows()[0].fields[0].metricID = 'missing';
+  assert.match(e.validateState().join(), /Logger item/);
+  assert.throws(() => e.setState({loggerMenu:{version: 2}}), /Logger Menu/);
+});
+
+test('new default logger goes from editor to snapshot to a Sheet write, with no generated shortcut', async () => {
+  const editor = loadEditor();
+  editor.setState({metricSettings: []});
+  editor.enableLogger();
+  const cfg = editor.getState();
+  const added = editor.metricFromRecipe('completion');
+  cfg.metricSettings.push(added);
+  editor.setMetricId(added, 'done');
+  editor.loggerDefault(added);
+  const f = setup(plain(cfg.loggerMenu));
+  const cache = f.post(null, 'config_snapshot');
+  const env = phone();
+  env.files['lockoutCache.json'] = cache;
+  env.run = async (name, input) => {
+    assert.equal(name, 'Insights');
+    return JSON.stringify(f.post(JSON.parse(input)));
+  };
+  await api.dispatch({action:'log', id:'done'}, env);
+  assert.equal(f.get('done'), 1);
+  assert.equal(f.post(null, 'config_snapshot').reminderState.byID.done.complete, true);
+});
+
+function phone() {
+  const calls = [], writes = [];
+  let now = new Date('2026-12-02T16:00:00Z');
+  const cache = setup({version: 1, items}).post(null, 'config_snapshot');
+  cache.lastUpdated = cache.generatedAtISO = now.toISOString();
+  cache.virtualDay.timezoneOffsetRFC2822 = '';
+  const files = {'lockoutCache.json':cache, 'timerStates.json':{private:42}};
+  return {
+    calls, writes, files, cache, now: () => now,
+    advance(seconds) { now = new Date(+now + seconds * 1000); },
+    store: {
+      read: file => files[file] ? plain(files[file]) : null,
+      write(file, value) { writes.push(file); files[file] = plain(value); },
+      configured: () => true, preview: () => null
+    },
+    choose: () => { throw Error('Unexpected menu'); },
+    async run(name, input) {
+      calls.push([name,input]);
+      if (name === 'Insights' && input) return JSON.stringify({ok:true,
+        metricsByID: JSON.parse(input).map(([metricID]) => ({metricID, status:'written'}))});
+    }
+  };
+}
+
+test('fresh completion uses primary metric only, stable ordering, no ranking, no stale badges', () => {
+  const p = phone();
+  const byID = p.cache.reminderState.byID;
+  for (const id of ['floss','done','work_time','water']) byID[id].complete = true;
+  const list = () => Array.from(api.readModel(p).items, r => r.item.id + (r.complete ? '*' : ''));
+  assert.deepEqual(list(), ['night*','glass','task*','work','read','health']);
+  p.cache.loggerMenu.completedLast = true;
+  assert.deepEqual(list(), ['glass','work','read','health','night*','task*']);
+  byID.floss.complete = false;
+  byID.rating.complete = true;
+  assert.deepEqual(list(), ['night','glass','work','read','health','task*']);
+  p.advance(6*3600);
+  assert.deepEqual(list(), items.map(i => i.id));
+});
+
+test('Floss check-in cancels cleanly and sends one escaped batch after a pause', async () => {
+  const p = phone();
+  p.choose = () => null;
+  await api.dispatch('',p);
+  assert.deepEqual(p.calls, []);
+  const note = 'A "quote", \\ and\nanother line 🪥';
+  p.choose = (_,row) => {
+    assert.deepEqual(Array.from(row.prompts, x => x.name), ['Day 1–10','Notes']);
+    p.advance(120);
+    return {id:row.item.id, answers:{rating:'0',note}};
+  };
+  await api.dispatch('{"action":"log","id":"night"}', p);
+  assert.deepEqual(p.calls, [['Insights', JSON.stringify([['floss'],['rating',0],['note',note]])]]);
+  assert.deepEqual(p.writes, []);
+});
+
+test('direct calls bypass menu, custom shortcut owns its recording, invalid inputs fail before side effects', async () => {
+  const p = phone();
+  for (const data of ['null','{}','[','[]','[["floss",1]]','[["note",3]]','[["water","1"]]',
+    '[["reading","3m"]]','[["floss"],["absent"]]','[["rating",1],["rating",2]]',
+    {action:'log',id:'work'}, {action:'timer',id:'work',command:'begin'}, {action:'settings',id:'extra'},
+    {action:'shortcut',id:'Unknown'}]) await assert.rejects(api.dispatch(data,p));
+  assert.deepEqual(p.calls, []);
+  assert.deepEqual(p.writes, []);
+  await api.dispatch([['rating',8.5]],p);
+  await api.dispatch({action:'log',id:'glass'},p);
+  await api.dispatch({action:'shortcut',id:'health'},p);
+  await api.dispatch({action:'settings'},p);
+  assert.deepEqual(p.calls, [
+    ['Insights','[["rating",8.5]]'], ['Insights','[["water",1]]'], ['Log Weight','lb'], ['Insights',undefined]
+  ]);
+});
+
+test('missing or stale sync does not claim success and a published menu supersedes the preview', async () => {
+  const p = phone();
+  const menu = p.cache.loggerMenu;
+  delete p.cache.loggerMenu;
+  p.store.preview = () => menu;
+  assert.equal(api.readModel(p).preview,true);
+  await assert.rejects(api.dispatch({action:'sync'},p),/No new snapshot/);
+  p.run = async (name, input) => {
+    assert.equal(name,'Update Lockout Cache');
+    assert.equal(input,undefined);
+    p.cache.generatedAtISO = new Date(+p.now()+1000).toISOString();
+    p.cache.loggerMenu = {...menu, items:[]};
+  };
+  assert.equal(await api.dispatch({action:'sync'},p),'Synced 0 menu items.');
+  assert.equal(api.readModel(p).preview,false);
+});
+
+test('partial success and missing replies never replay additive entries', async () => {
+  const p = phone();
+  let count = 0;
+  p.run = () => {
+    count++;
+    return {ok:true, metricsByID:[{metricID:'water',status:'written'}, {metricID:'note',status:'error',errors:['invalid']}]};
+  };
+  await assert.rejects(api.dispatch([['water',1],['note','ok']],p),/note \(invalid\)/);
+  assert.equal(count, 1);
+  assert.deepEqual(plain(api.failures([['water',1]],{ok:true,metricsByID:[]})), ['water (unconfirmed)']);
+});
+
+const timer = (p, id, command) => api.dispatch({action:'timer', id, command}, p);
+test('independent timers, overwrite, explicit no-ops, hook intervals and acknowledgements stay isolated', async () => {
+  const p = phone();
+  await timer(p,'work','start');
+  await timer(p,'work','start');
+  await timer(p,'read','toggle');
+  assert.deepEqual(p.calls.map(c=>c[0]),['Start focus']);
+  p.advance(45);
+  await timer(p,'work','start_overwrite');
+  p.advance(60);
+  await timer(p,'work','stop');
+  await timer(p,'work','stop');
+  assert.deepEqual(p.calls.map(c=>c[0]),['Start focus','Start focus','Log interval','Insights']);
+  assert.equal(JSON.parse(p.calls[2][1]).elapsedSeconds,60);
+  assert.equal(p.calls[3][1],'[["work_time","00:01:00"]]');
+  assert.equal(p.files['loggerTimers.json'].work_time.pendingSeconds,0);
+  await timer(p,'read','toggle');
+  assert.equal(p.calls.at(-1)[1],'[["reading","00:01:45"]]');
+  assert.deepEqual(p.files['timerStates.json'],{private:42});
+  assert.deepEqual([...new Set(p.writes)],['loggerTimers.json']);
+});
+
+test('unconfirmed time survives another session, hooks exclude pending seconds and retry requires review', async () => {
+  const p = phone();
+  const original = p.run;
+  p.run = async (name,input) => {
+    if (name !== 'Insights') return original(name,input);
+    return {ok:true, metricsByID:[{metricID:'reading',status:'written'}]};
+  };
+  await timer(p,'work','start');
+  p.advance(10);
+  await assert.rejects(timer(p,'work','stop'),/Time retained/);
+  assert.equal(p.files['loggerTimers.json'].work_time.pendingSeconds,10);
+  p.run = original;
+  await timer(p,'work','start');
+  p.advance(20);
+  await timer(p,'work','stop');
+  assert.equal(JSON.parse(p.calls.at(-1)[1]).elapsedSeconds,20);
+  assert.equal(p.files['loggerTimers.json'].work_time.pendingSeconds,30);
+  p.choose = () => ({id:'work',review:'confirmed',seconds:30});
+  await api.dispatch('',p);
+  assert.equal(p.files['loggerTimers.json'].work_time.pendingSeconds,20);
+  p.choose = () => ({id:'work',review:'submit',seconds:20});
+  await api.dispatch('',p);
+  assert.equal(p.calls.at(-1)[1],'[["work_time","00:00:20"]]');
+  assert.equal(p.files['loggerTimers.json'].work_time.pendingSeconds,0);
+});
+
+test('Scriptable entry point reads the URL envelope, delegates to native Insights and sends no credentials', async () => {
+  const p = phone(), params = {};
+  const data = 'A + & ? " / ' + '\nÉ';
+  const request = 'v1:' + JSON.stringify([['note',data]]);
+  const url = new URL('scriptable:///run/OpenHabits%20Logger?request=' + encodeURIComponent(request));
+  const fm = {
+    bookmarkedPath: () => 'Shortcuts', joinPath: (a,b) => a+'/'+b, documentsDirectory: () => 'Scriptable',
+    fileExists: file => file.endsWith('lockoutCache.json'), isFileDownloaded: () => true, fileName: p=>p,
+    readString: () => JSON.stringify(p.cache)
+  };
+  let complete = false;
+  class CallbackURL {
+    constructor(url) { assert.equal(url,'shortcuts://x-callback-url/run-shortcut'); }
+    addParameter(key,value) { params[key] = value; }
+    open() { return {result:JSON.stringify({ok:true, metricsByID:[{metricID:'note', status:'written'}]})}; }
+  }
+  const c = vm.createContext({FileManager:{iCloud:()=>fm}, Script:{complete(){complete=true;}}, CallbackURL,
+    args:{queryParameters:Object.fromEntries(url.searchParams)}});
+  await vm.runInContext('(async()=>{'+logger+'})()', c);
+  assert.equal(complete,true);
+  assert.deepEqual(params,{name:'Insights',input:'text',text:JSON.stringify([['note',data]])});
+});
+
+// Run the exact page function the Scriptable WebView receives. Only the
+// handful of DOM operations used by this form are needed for this test.
+test('phone form uses plain labels, validates before Save and submits only once', async () => {
+  class Element {
+    children = [];
+    append(...elements) { this.children.push(...elements); }
+    replaceChildren(...elements) { this.children = [...elements]; }
+    classList = { add() {} };
+    elements = { namedItem: id => this.inputs().find(i => i.name === id) };
+    inputs() { return this.children.flatMap(el => el.children); }
+    setCustomValidity(msg) { this.error = msg; }
+    reportValidity() { this.invalid = true; }
+  }
+  const root = new Element(), results = [];
+  const document = { getElementById: () => root, createElement: () => new Element() };
+  const form = vm.createContext({ document, window:{scrollTo(){}}, completion:r=>results.push(JSON.parse(r)),
+    FormData: class { constructor(f) { return f.inputs().map(input => [input.name, input.value]); } } });
+  const data = {ready:true,fresh:true,items:[{id:'night', name:'<title>', prompts:[
+    {name:'Score', id:'rating', type:'number'}, {name:'Notes', id:'note', type:'text'}
+  ]}]};
+  vm.runInContext('('+api.showPage.toString()+')('+JSON.stringify(data)+')',form);
+  const open = () => root.children[2].children[0].onclick();
+  open();
+  assert.equal(root.children[0].textContent,'<title>');
+  root.children[1].children.at(-1).onclick();
+  assert.deepEqual(results,[]);
+  open();
+  const f = root.children[1];
+  const [score,note] = f.inputs();
+  score.value = 'bad';
+  note.value = 'Line "one"\nLine two';
+  const save = () => f.onsubmit({preventDefault(){}});
+  save();
+  assert.equal(score.invalid,true);
+  assert.deepEqual(results,[]);
+  score.value = '7';
+  score.oninput();
+  save(); save();
+  assert.deepEqual(results,[{id:'night',answers:{rating:'7',note:note.value}}]);
+});
+
+test('closing the Scriptable sheet without Save exits without any callback', async () => {
+  const p = phone();
+  const fm = {
+    bookmarkedPath: () => 'Shortcuts', joinPath: (a,b) => a+'/'+b, documentsDirectory: () => 'Scriptable',
+    fileExists: file => /settings|lockoutCache/.test(file), isFileDownloaded: () => true, fileName: p=>p,
+    readString: () => JSON.stringify(p.cache)
+  };
+  const calls = [];
+  class WebView {
+    loadHTML(html) { assert.match(html,/default-src 'none'/); }
+    evaluateJavaScript(code, callback) {
+      assert.equal(callback, true);
+      assert.match(code,/Evening/);
+      assert.doesNotMatch(code,/Start focus|Log interval|settings\.json/);
+      calls.push('render');
+      return new Promise(() => {});
+    }
+    async present() { calls.push('dismiss'); }
+  }
+  const c = vm.createContext({FileManager:{iCloud:()=>fm}, Script:{complete(){calls.push('done');}}, WebView,
+    args:{queryParameters:{request:'v1:'}}});
+  await vm.runInContext('(async()=>{'+logger+'})()',c);
+  assert.deepEqual(calls,['render','dismiss','done']);
+});

@@ -6,11 +6,14 @@ First [test a logger](metrics.md) manually. A launcher runs that same logging fl
 
 ## QR codes
 
+To launch a configured group or timer on an unlocked iPhone, choose **Shortcuts & Automation → Generate command QR**. See [Shortcut inputs](build-your-own-shortcuts.md).
+
 Use **Shortcut QR Code Generator** in the [Config Editor](https://copperpanman.github.io/OpenHabits-Metrics/).
 
 | Mode | Use it for |
 | --- | --- |
 | Launch your shortcut by name (default) | A named installed Shortcut, including one that asks for a value or performs other actions |
+| Launch OpenHabits with a command | One configured menu action, including a timer or a group that collects inputs |
 | Launch Insights with metric input | One or more metrics logged directly, without a separate logger Shortcut per metric |
 
 For your own Shortcut, enter its exact installed name. For Insights mode, keep **Insights** as the Shortcut name or enter its installed name if you renamed it. Paste the **Shortcut-ready metric text** generated above, or select **Use generated metric text**. Insights must still be installed and set up on your phone. Generate the code, download its PNG, and scan it with the iPhone Camera app. Check the Sheet before printing or placing it permanently.

@@ -151,6 +151,8 @@ If either demo fails, use [Troubleshooting](guides/maintenance.md#troubleshootin
 
 ## 6. Make it yours
 
+Prefer one menu for everyday logging? The optional [OpenHabits shortcut](guides/logger.md) can pick up new metrics after Save and Apply and a sync. Existing shortcuts and automations work independently.
+
 ### Create your first personal habit
 
 Try a one-tap habit called **Flossed**:

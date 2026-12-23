@@ -42,12 +42,14 @@
       <div class="tabs" role="tablist" aria-label="Config Sections">
         <button class="tab active" data-tab="metrics" role="tab" aria-selected="true">Metrics</button>
         <button class="tab" data-tab="blocks" role="tab" aria-selected="false">Blocks</button>
+        <button class="tab" data-tab="logger" role="tab" aria-selected="false">Logger Menu</button>
       </div>
       <p id="tabExplainer" class="tab-explainer">Metrics are individual pieces of data being logged</p>
 
       <p id="reorderStatus" class="sr-only" role="status" aria-live="polite"></p>
       <div id="tab-metrics" class="tab-panel active"></div>
       <div id="tab-blocks" class="tab-panel"></div>
+      <div id="tab-logger" class="tab-panel"></div>
     </section>
 
     <section class="panel">
@@ -66,6 +68,20 @@
           <button id="legacyExportBtn" class="secondary">Generate Legacy Config.gs</button>
         </div>
       </details>
+    </section>
+
+    <section class="panel" aria-labelledby="automationHeading">
+      <h2 id="automationHeading">Shortcuts &amp; Automation</h2>
+      <p>For the optional <strong>OpenHabits</strong> shortcut, configure the Logger Menu above, save and sync. Leave Shortcut Input empty for the menu or copy a command into Text → Run Shortcut. <a href="https://github.com/CopperPanMan/OpenHabits-Metrics/blob/main/Repo%20Docs/guides/build-your-own-shortcuts.md">Build your own shortcuts</a></p>
+      <div class="grid">
+        <div><label for="loggerCommand">Action</label><select id="loggerCommand"></select></div>
+        <div><label for="loggerInput">Shortcut Input</label><input id="loggerInput" readonly></div>
+      </div>
+      <div class="row gap">
+        <button type="button" id="copyLoggerInput">Copy command</button>
+        <button type="button" class="secondary" id="loggerQr">Generate command QR</button>
+      </div>
+      <p class="status" id="loggerStatus" aria-live="polite"></p>
     </section>
 
     <section class="panel" aria-labelledby="metricTextHeading">
@@ -90,13 +106,17 @@
       <div class="qr-layout">
         <div class="qr-controls">
           <label for="qrLaunchMode">Mode</label>
-          <select id="qrLaunchMode"><option value="dedicated">Launch your shortcut by name (default)</option><option value="insights">Launch Insights with metric input</option></select>
+          <select id="qrLaunchMode"><option value="dedicated">Launch your shortcut by name (default)</option><option value="insights">Launch Insights with metric input</option><option value="logger">Launch OpenHabits with a command</option></select>
           <p id="qrModeHint" class="field-hint"></p>
 
           <label for="qrShortcutName">Shortcut name</label>
           <input id="qrShortcutName" type="text" autocomplete="off" placeholder="Log Meditation" />
           <p class="field-hint">Enter the name exactly as it appears in Apple Shortcuts.</p>
 
+          <div id="qrCommandGroup" hidden>
+            <label for="qrCommand">OpenHabits command</label><input id="qrCommand" readonly>
+            <p class="field-hint">Use Generate command QR under Shortcuts &amp; Automation to set the command.</p>
+          </div>
           <div id="qrMetricTextGroup" hidden>
             <label for="qrMetricText">Shortcut-ready metric text</label>
             <textarea id="qrMetricText" rows="3" placeholder='[["flossed",1],["last_drank"]]'></textarea>
