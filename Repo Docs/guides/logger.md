@@ -7,7 +7,7 @@ The optional **OpenHabits** shortcut opens a local menu in Scriptable. Keep your
 1. For a deployment from before the logger feature, back up your customizations and update [Main.gs](../../Main.gs) and [SetupV2.gs](../../SetupV2.gs) together. Update the existing web app deployment to a new version so its ID stays the same. The optional menu needs the corresponding Config Editor version. If testing an unmerged branch, open its `docs/index.html` with the adjacent JS and CSS files, or use a local web server. The published editor and starter Sheet may still use the older code.
 2. In the Sheet, copy your current configuration. Load it into the editor, then choose **Logger Menu → Enable logger menu**. This creates one item per configured metric in configuration order. Durations become timers. Select **Add logger** for manual duration entry.
 3. Adjust the list, then choose **Finish and Copy for OpenHabits**. Paste into the Sheet panel and choose **Save and Apply**.
-4. Set up **Insights**, **Update Lockout Cache**, Scriptable and the [four-action OpenHabits shortcut](../shortcut-actions/OpenHabits.md). Run **Update Lockout Cache** once on each phone. After later configuration changes choose **Sync OpenHabits** from the menu, then reopen it. Adding new metrics needs no edits to the shortcut.
+4. Set up **Insights**, **Update Lockout Cache**, Scriptable and the [four-action OpenHabits shortcut](../shortcut-actions/OpenHabits.md). Run **Update Lockout Cache** once on each phone. After later configuration changes choose **Sync OpenHabits** from the menu, then reopen it. This runs the same shortcut. Keep its installed name so Insights and existing automations can find it. Adding new metrics needs no edits to the shortcut.
 
 Don't see a menu after sync? Check for a current deployment, a saved menu and the exact shortcut names above. Wait at least 15 seconds between refreshes. In Scriptable settings, verify a bookmark named **Shortcuts** pointing to the **Shortcuts** folder in iCloud Drive. Confirm that the snapshot is downloaded under `Shortcuts/OpenHabits/OpenHabits Metrics/lockoutCache.json`.
 
@@ -22,7 +22,11 @@ Don't see a menu after sync? Check for a current deployment, a saved menu and th
 
 Open **Floss** in Logger Menu. Keep the timestamp as the primary metric. Add your ratings and a text metric in order with **Add another metric**. Use the Metrics tab to enter prompts such as “Stress (1–10)”. A prompt describes the scale. It does not impose numeric bounds. Choose a fixed value where useful. Completions automatically supply 1 and timestamps need no input.
 
-A single form collects all requested values. **Cancel** discards the draft. **Save** sends all entries together once. The server determines timestamps and deadlines when processing the submission. Each metric retains its rules. If only some entries succeed, check the Sheet and correct just the affected entries.
+On supported iPhones, tapping a metric or group gives one light haptic as soon as you select it. It acknowledges the tap. Wait for the recording result before assuming the Sheet has changed.
+
+A single form collects all requested values. **Cancel** discards the draft. **Save** sends all entries together once. The server determines timestamps and deadlines when processing the submission. Each metric retains its rules.
+
+After a confirmed save the logger finishes automatically and asks Scriptable to close the sheet. If **Recorded** remains visible, the save is complete. You can leave Scriptable. If only some entries succeed, read the warning and tap **Done**. Check the Sheet and correct just the affected entries.
 
 ### Timers
 

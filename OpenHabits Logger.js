@@ -6,6 +6,7 @@
 // Only Insights and Update Lockout Cache talk to the deployment.
 const TIMER_FILE = 'loggerTimers.json';
 const PREVIEW_FILE = 'OpenHabits Logger Preview.json';
+const RECORDED = 'Recorded';
 
 function check(condition, message) {
   if (!condition) throw new Error(message);
@@ -198,7 +199,7 @@ async function submit(entries, env, timed = false) {
   }
   const failed = failures(entries, response, timed);
   check(!failed.length, 'Check the Sheet for ' + failed.join(', ') + '. Do not repeat confirmed entries.' + (timed ? ' Time retained.' : ''));
-  return 'Recorded';
+  return RECORDED;
 }
 
 async function runTimer(row, command, env) {
@@ -260,7 +261,7 @@ async function dispatch(raw, env) {
     if (env.store.prepare) await env.store.prepare();
     const after = env.store.read('lockoutCache.json');
     check(after?.ok === true && after.generatedAtISO && after.generatedAtISO !== before,
-      'No new snapshot. Wait 15 seconds and sync again.');
+      'No new snapshot. Wait 15 seconds, then choose Sync OpenHabits again.');
     const updated = readModel(env);
     if (updated.preview) return 'State refreshed. Preview menu active until a logger menu is deployed.';
     check(updated.ready, 'State refreshed. Enable Logger Menu in the editor and apply it to the updated deployment.');
@@ -316,11 +317,30 @@ function showPage(model) {
     b.onclick = fn;
     return b;
   };
+  // Use a real tap for WebKit's switch haptic. With no switch support the
+  // same label and change handler still work as an ordinary checkbox.
+  const metricButton = (name, select) => {
+    const tap = el('input', undefined, 'tap');
+    tap.type = 'checkbox';
+    tap.setAttribute('switch', '');
+    tap.setAttribute('role', 'button');
+    tap.setAttribute('aria-label', name);
+    tap.onchange = select;
+    tap.onkeydown = e => {
+      if (e.key === 'Enter' && !e.repeat) {
+        e.preventDefault();
+        select();
+      }
+    };
+    const row = el('label', undefined, 'row metric');
+    row.append(tap);
+    return row;
+  };
   let submitted = false;
   const send = value => {
     if (submitted) return;
     submitted = true;
-    root.replaceChildren(el('h1', value ? 'Working…' : 'Canceled'), el('p', value ? 'Wait for confirmation.' : 'No entries sent. Tap Done to close.'));
+    root.replaceChildren(el('h1', value ? 'Working…' : 'Canceled'), el('p', value ? 'Wait for confirmation.' : 'No entries sent.'));
     completion(JSON.stringify(value));
   };
   const back = () => model.direct ? send(null) : menu();
@@ -368,9 +388,9 @@ function showPage(model) {
   function menu() {
     root.replaceChildren(el('div', new Date().toLocaleDateString(undefined, {weekday: 'long', month: 'short', day: 'numeric'}), 'date'), el('h1', 'OpenHabits'));
     if (model.preview) root.append(el('p', 'Preview menu · Logs go to your live Sheet.'));
-    if (!model.ready) root.append(el('p', model.problem || 'Sync to load your menu. Check Insights settings if you are new here.'));
-    else if (!model.fresh) root.append(el('p', 'Status out of date. Sync to refresh completion.'));
-    else if (!model.items.length) root.append(el('p', 'No menu items yet. Add one in the editor and sync.'));
+    if (!model.ready) root.append(el('p', model.problem || 'Choose Sync OpenHabits to load your menu. Check Insights settings if you are new here.'));
+    else if (!model.fresh) root.append(el('p', 'Status out of date. Choose Sync OpenHabits to refresh completion.'));
+    else if (!model.items.length) root.append(el('p', 'No menu items yet. Add one in the editor, then choose Sync OpenHabits.'));
     const list = el('div', undefined, 'list');
     let section = false;
     for (const row of model.items) {
@@ -378,11 +398,13 @@ function showPage(model) {
         list.append(el('h2', 'Completed'));
         section = true;
       }
-      const b = button('', () => {
+      const select = () => {
+        if (submitted) return;
         if (row.pending && !row.running) return review(row);
         if (row.prompts.length) return form(row);
         send({id: row.id});
-      });
+      };
+      const b = row.action === 'log' ? metricButton(row.name, select) : button('', select);
       const timer = row.action === 'timer';
       const icon = timer ? row.running ? '■' : '▶' : row.action === 'shortcut' ? '↗' : row.complete ? '✓' : '○';
       const suffix = timer ? row.running ? 'Stop' : row.pending ? 'Review' : 'Start' : row.prompts.length ? '›' : '';
@@ -407,14 +429,16 @@ const pageHTML = `<!doctype html><html lang="en"><head>
 main{max-width:38rem;margin:auto;padding:24px 16px calc(30px + env(safe-area-inset-bottom))}
 h1{letter-spacing:-1px;font-size:32px;margin:4px 0 19px}h2,.date{font-size:14px;color:var(--sub);font-weight:600}
 h2{padding:14px;margin:0;background:var(--bg)}p{font-size:15px;line-height:1.4;color:var(--sub)}
-.list{overflow:hidden;border-radius:18px;margin-bottom:14px}button,input,textarea{font:inherit;display:block;width:100%;padding:14px;border:0;color:inherit;background:var(--paper)}
-button{cursor:pointer;min-height:50px;touch-action:manipulation} button:active{opacity:.55}
+.list{overflow:hidden;border-radius:18px;margin-bottom:14px}button,.metric,form input,textarea{font:inherit;display:block;width:100%;padding:14px;border:0;color:inherit;background:var(--paper)}
+button,.metric{cursor:pointer;min-height:50px;touch-action:manipulation} button:active,.metric:active{opacity:.55}
+.metric{position:relative;overflow:hidden}.metric:focus-within{outline:2px solid var(--accent);outline-offset:-3px}
+.tap{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
 .row{display:flex;align-items:center;text-align:left;gap:12px;border-bottom:1px solid var(--line)}
 .row:last-child{border:0}.label{flex:1;overflow-wrap:anywhere}.hint{font-size:15px;color:var(--sub)}
 .icon{color:var(--accent);width:22px;text-align:center;font-weight:650}.complete .label{color:var(--sub)}
 .running .hint,.running .icon{color:var(--accent);font-weight:600}
-input,textarea,.primary{border-radius:12px;margin-top:7px}label{display:block;font-size:16px;font-weight:550;margin:16px 0}
-input,textarea{font-weight:400;font-size:18px;border:1px solid var(--line)}textarea{min-height:100px;resize:vertical}
+form input,textarea,.primary{border-radius:12px;margin-top:7px}form label{display:block;font-size:16px;font-weight:550;margin:16px 0}
+form input,textarea{font-weight:400;font-size:18px;border:1px solid var(--line)}textarea{min-height:100px;resize:vertical}
 .primary{background:var(--accent);color:var(--paper);font-weight:650;margin-bottom:6px}
 .link{background:none;color:var(--accent);font-weight:550}
 </style></head><body><main id="app"></main></body></html>`;
@@ -459,6 +483,40 @@ async function runShortcut(name, input) {
   return response?.result;
 }
 
+// Runs in the WebView. Confirmed logs can finish immediately. Leave other
+// results (especially partial writes and pending time) on screen to read.
+function showResult(message, failed, acknowledge) {
+  const app = document.getElementById('app');
+  const title = document.createElement('h1');
+  title.textContent = failed ? 'Check OpenHabits' : 'OpenHabits';
+  const detail = document.createElement('p');
+  detail.textContent = message;
+  detail.setAttribute('role', failed ? 'alert' : 'status');
+  app.replaceChildren(title, detail);
+  if (acknowledge) {
+    const done = document.createElement('button');
+    done.type = 'button';
+    done.className = 'primary';
+    done.textContent = 'Done';
+    done.onclick = () => {
+      done.disabled = true;
+      completion(true);
+    };
+    app.append(done);
+  }
+}
+
+// Scriptable has no WebView.dismiss(). Ask it to replace this presentation
+// with an empty run. Never pass the incoming request or any metric data.
+function finishSheet() {
+  try {
+    Safari.open('scriptable:///run/' + encodeURIComponent(Script.name()) + '?finish=1');
+  } catch (_) {
+    // The result is already visible. A host that cannot close the sheet
+    // must never turn a confirmed write into an error or another submission.
+  }
+}
+
 async function launch(raw) {
   let view, closed, dismissed = false;
   const env = {
@@ -486,32 +544,35 @@ async function launch(raw) {
     failed = true;
     message = error.message || 'OpenHabits could not finish. Check the Sheet before trying again.';
   }
-  if (message && closed && !dismissed) {
-    const heading = failed ? 'Check OpenHabits' : 'OpenHabits';
-    await view.evaluateJavaScript(
-      'document.querySelector("h1").textContent = ' + JSON.stringify(heading) + ';' +
-      'document.querySelector("p").textContent = ' + JSON.stringify(message + ' Tap Done to close.') + '; void 0'
-    );
+  if (closed && !dismissed) {
+    if (message) {
+      const acknowledge = failed || message !== RECORDED;
+      const code = '(' + showResult.toString() + ')(' + JSON.stringify(message) + ',' + failed + ',' + acknowledge + ')';
+      await Promise.race([view.evaluateJavaScript(code, acknowledge), closed]);
+    }
+    if (!dismissed) finishSheet();
   } else if (message && failed && !dismissed) {
     const alert = new Alert();
     alert.title = 'Check OpenHabits';
     alert.message = message;
     alert.addAction('OK');
     await alert.presentAlert();
-  } else if (message && (failed || message !== 'Recorded')) {
+  } else if (message && (failed || message !== RECORDED)) {
     const n = new Notification();
     n.title = failed ? 'Check OpenHabits' : 'OpenHabits';
     n.body = message;
     await n.schedule();
   }
-  if (closed) await closed;
 }
 
 if (typeof Script !== 'undefined') {
-  // A fixed prefix keeps the native URL Encode action nonempty on manual runs.
-  const request = args.queryParameters?.request;
-  const input = request === undefined ? args.shortcutParameter :
-    request.startsWith('v1:') ? request.slice(3) : 'invalid request';
-  await launch(input);
+  // The dismissal URL must exit before reading files or dispatching commands.
+  if (args.queryParameters?.finish !== '1') {
+    // A fixed prefix keeps the native URL Encode action nonempty on manual runs.
+    const request = args.queryParameters?.request;
+    const input = request === undefined ? args.shortcutParameter :
+      request.startsWith('v1:') ? request.slice(3) : 'invalid request';
+    await launch(input);
+  }
   Script.complete();
 }

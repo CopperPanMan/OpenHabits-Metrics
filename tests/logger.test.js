@@ -286,8 +286,10 @@ test('Scriptable entry point reads the URL envelope, delegates to native Insight
 
 // Run the exact page function the Scriptable WebView receives. Only the
 // handful of DOM operations used by this form are needed for this test.
-test('phone form uses plain labels, validates before Save and submits only once', async () => {
+function pageContext() {
   class Element {
+    constructor(tag) { this.tag = tag; }
+    setAttribute(name, value) { this[name] = value; }
     children = [];
     append(...elements) { this.children.push(...elements); }
     replaceChildren(...elements) { this.children = [...elements]; }
@@ -298,14 +300,19 @@ test('phone form uses plain labels, validates before Save and submits only once'
     reportValidity() { this.invalid = true; }
   }
   const root = new Element(), results = [];
-  const document = { getElementById: () => root, createElement: () => new Element() };
+  const document = { getElementById: () => root, createElement: tag => new Element(tag) };
   const form = vm.createContext({ document, window:{scrollTo(){}}, completion:r=>results.push(JSON.parse(r)),
     FormData: class { constructor(f) { return f.inputs().map(input => [input.name, input.value]); } } });
-  const data = {ready:true,fresh:true,items:[{id:'night', name:'<title>', prompts:[
+  return {root, form, results};
+}
+
+test('phone form uses plain labels, validates before Save and submits only once', () => {
+  const {root,form,results} = pageContext();
+  const data = {ready:true,fresh:true,items:[{id:'night', action:'log', name:'<title>', prompts:[
     {name:'Score', id:'rating', type:'number'}, {name:'Notes', id:'note', type:'text'}
   ]}]};
   vm.runInContext('('+api.showPage.toString()+')('+JSON.stringify(data)+')',form);
-  const open = () => root.children[2].children[0].onclick();
+  const open = () => root.children[2].children[0].children[0].onchange();
   open();
   assert.equal(root.children[0].textContent,'<title>');
   root.children[1].children.at(-1).onclick();
@@ -323,6 +330,102 @@ test('phone form uses plain labels, validates before Save and submits only once'
   score.oninput();
   save(); save();
   assert.deepEqual(results,[{id:'night',answers:{rating:'7',note:note.value}}]);
+});
+
+test('only a direct metric tap uses the switch haptic, before prompts or one-tap submission', () => {
+  const {root,form,results} = pageContext();
+  const rows = [
+    {id:'night', name:'Evening', action:'log', prompts:[{id:'rating', name:'Rating', type:'number'}]},
+    {id:'glass', name:'Water', action:'log', prompts:[]},
+    {id:'work', name:'Work', action:'timer', prompts:[]},
+    {id:'health', name:'Weight', action:'shortcut', prompts:[]}
+  ];
+  const model = {ready:true,fresh:true,items:rows};
+  vm.runInContext('('+api.showPage.toString()+')('+JSON.stringify(model)+')',form);
+  const list = () => root.children[2].children;
+  const [night,glass,work,health] = list();
+  for (const row of [night,glass]) {
+    assert.equal(row.tag,'label');
+    const tap = row.children[0];
+    assert.equal(tap.type,'checkbox');
+    assert.equal(tap.switch,'');
+    assert.equal(tap['aria-label'],row.children[2].textContent);
+    assert.equal(row.onclick,undefined);
+  }
+  assert.deepEqual([work,health,...root.children.slice(3)].map(b=>b.tag),Array(4).fill('button'));
+  assert.equal(root.children[3].textContent,'Sync OpenHabits');
+  night.children[0].onchange();
+  assert.equal(root.children[1].tag,'form');
+  root.children[1].children.at(-1).onclick(); // Cancel
+  assert.deepEqual(results,[]);
+  const tap = list()[1].children[0];
+  tap.onchange();
+  tap.onchange();
+  assert.deepEqual(results,[{id:'glass'}]);
+});
+
+function tapWater(root) {
+  root.children.find(el => el.className === 'list').children[1].children[0].onchange();
+}
+
+async function runSheet({request = 'v1:', finish, choose, reply, dismissFails = false}) {
+  const p = phone(), {root,form} = pageContext();
+  const events = [];
+  const fm = {
+    bookmarkedPath: () => 'Shortcuts', joinPath: (a,b) => a+'/'+b, documentsDirectory: () => 'Scriptable',
+    fileExists: file => /settings|lockoutCache/.test(file), isFileDownloaded: () => true, fileName: p=>p,
+    readString: () => JSON.stringify(p.cache)
+  };
+  class CallbackURL {
+    addParameter(key,value) { this[key] = value; }
+    async open() { return {result:await (reply || p.run)(this.name,this.text)}; }
+  }
+  class WebView {
+    loadHTML() {}
+    present() { return new Promise(() => {}); } // No host Done button.
+    evaluateJavaScript(code, callback) {
+      return new Promise(resolve => {
+        form.completion = resolve;
+        vm.runInContext(code,form);
+        if (root.children[0].textContent === 'Check OpenHabits') {
+          assert.match(root.children[1].textContent,/water \(unconfirmed\)/);
+          const done = root.children.at(-1);
+          assert.equal(done.textContent,'Done');
+          events.push('acknowledge');
+          done.onclick();
+        } else if (callback) choose(root);
+        else resolve();
+      });
+    }
+  }
+  const c = vm.createContext({WebView, CallbackURL, FileManager:{iCloud:()=>fm}, args:{queryParameters:{request,finish}},
+    Script:{name:()=>'OpenHabits Logger',complete:()=>events.push('complete')},
+    Safari:{open(url) { events.push(url); if (dismissFails) throw Error('unavailable'); }}});
+  await vm.runInContext('(async()=>{'+logger+'})()',c);
+  return {events,calls:p.calls,root};
+}
+
+test('confirmed menu writes finish without a host button and the finish URL cannot replay input', async () => {
+  for (const dismissFails of [false,true]) {
+    const {calls,events,root} = await runSheet({dismissFails, choose:tapWater});
+    assert.deepEqual(calls,[['Insights','[["water",1]]']]);
+    assert.equal(root.children[1].textContent,'Recorded');
+    assert.deepEqual(events,['scriptable:///run/OpenHabits%20Logger?finish=1','complete']);
+    const finish = new URL(events[0]).searchParams.get('finish');
+    const second = await runSheet({finish,request:'v1:[["water",1]]'});
+    assert.deepEqual(second.events,['complete']);
+    assert.deepEqual(second.calls,[]);
+  }
+});
+
+test('an unconfirmed write stays visible until acknowledged and a direct cancellation sends nothing', async () => {
+  const failed = await runSheet({choose:tapWater, reply:()=>({ok:true})});
+  assert.deepEqual(failed.events,['acknowledge','scriptable:///run/OpenHabits%20Logger?finish=1','complete']);
+  const cancel = await runSheet({request:'v1:{"action":"log","id":"night"}',
+    choose:r=>r.children[1].children.at(-1).onclick()});
+  assert.deepEqual(cancel.calls,[]);
+  assert.equal(cancel.root.children[1].textContent,'No entries sent.');
+  assert.deepEqual(cancel.events,['scriptable:///run/OpenHabits%20Logger?finish=1','complete']);
 });
 
 test('closing the Scriptable sheet without Save exits without any callback', async () => {
