@@ -104,7 +104,7 @@
   const tabs = document.querySelectorAll('.tab');
   const TAB_EXPLAINERS = {
     metrics: 'Metrics are individual pieces of data being logged',
-    logger: 'Choose what appears in the optional OpenHabits shortcut.',
+    logger: 'Choose which metrics, check-ins, timers and shortcuts appear in OpenHabits on your iPhone.',
     blocks: 'Blocks are individual criteria that prevent access to an app or website'
   };
 
@@ -1285,16 +1285,19 @@
       }
     }
     card.appendChild(g);
-    card.appendChild(button('Set up logging for this metric', 'secondary', () => {
-      publishConfiguredMetrics();
-      document.dispatchEvent(new CustomEvent('openhabits:setup-logging', { detail: metric.metricID }));
-    }, { trackHistory: false }));
+    if (!state.loggerMenu) {
+      card.appendChild(button('Set up logger menu', 'secondary', openLoggerMenu, { trackHistory: false }));
+    }
 
     const advancedSummary = [`Advanced`, metricTypeLabel(metric.dataType)];
     if (metric.dataType === 'timestamp' || metric.dates.length > 0) {
       advancedSummary.push(metric.timezoneMode === 'fixed' ? 'spreadsheet timezone' : 'local time');
     }
     const advanced = toggleSection(advancedSummary.join(' · '), `${key}-advanced`, false);
+    advanced.appendChild(button('Generate shortcut text', 'secondary', () => {
+      publishConfiguredMetrics();
+      document.dispatchEvent(new CustomEvent('openhabits:setup-logging', { detail: metric.metricID }));
+    }, { trackHistory: false }));
 
     const advancedGrid = document.createElement('div');
     advancedGrid.className = 'grid';
@@ -1502,19 +1505,27 @@
     card.append(button('Add another metric', 'secondary', () => { item.fields.push({ metricID: '' }); renderAll(); }));
   }
 
+  function openLoggerMenu() {
+    const tab = $('loggerTab');
+    tab.click();
+    tab.focus({ preventScroll: true });
+    tab.scrollIntoView({ block: 'start' });
+  }
+
   function renderLogger() {
     const root = $('tab-logger');
     if (!root) return;
     root.replaceChildren();
     const menu = state.loggerMenu;
+    $('openLoggerMenu').textContent = menu ? 'Edit logger menu' : 'Set up logger menu';
     if (!menu) {
-      root.append(fieldHint('Start with one item per metric, in configuration order. Durations start as timers. Your existing shortcuts keep working.'),
+      root.append(fieldHint('Enabling the menu adds one item per metric in configuration order. Durations start as timers. You can group metrics and move completed items to the bottom.'),
         button('Enable logger menu', '', () => { enableLogger(); renderAll(); }));
       return;
     }
     field(root, 'Move completed items to the bottom', makeCheck(menu.completedLast, v => { menu.completedLast = v; }),
       'Preserves relative order. Additive metrics and timers stay in the main list. Completed items can still be selected.');
-    root.append(fieldHint('Drag to reorder. Removing a menu item keeps its metrics and history. After Save and Apply, choose Sync OpenHabits on the phone.'));
+    root.append(fieldHint('Open an item and choose Add another metric to group entries. Drag to reorder. Removing an item keeps its metrics and history. After Save and Apply, choose Sync OpenHabits on your iPhone.'));
     const list = document.createElement('div');
     list.className = 'editor-list';
     menu.items.forEach((item, index) => {
@@ -2136,6 +2147,8 @@
       $('importStatus').textContent = `Load failed: ${err.message}`;
     }
   });
+
+  $('openLoggerMenu').addEventListener('click', openLoggerMenu);
 
   $('loadClipboardBtn').addEventListener('click', async () => {
     try {

@@ -16,7 +16,7 @@ Use **Shortcut QR Code Generator** in the [Config Editor](https://copperpanman.g
 | Launch OpenHabits with a command | One configured menu action, including a timer or a group that collects inputs |
 | Launch Insights with metric input | One or more metrics logged directly, without a separate logger Shortcut per metric |
 
-For your own Shortcut, enter its exact installed name. For Insights mode, keep **Insights** as the Shortcut name or enter its installed name if you renamed it. Paste the **Shortcut-ready metric text** generated above, or select **Use generated metric text**. Insights must still be installed and set up on your phone. Generate the code, download its PNG, and scan it with the iPhone Camera app. Check the Sheet before printing or placing it permanently.
+For your own Shortcut, enter its exact installed name. For Insights mode, keep **Insights** as the Shortcut name or enter its installed name if you renamed it. Paste fixed values directly, or open **Shortcuts & Automation → Advanced · Shortcut-ready metric text** to generate them and choose **Use generated metric text**. Insights must still be installed and set up on your phone. Generate the code, download its PNG, and scan it with the iPhone Camera app. Check the Sheet before printing or placing it permanently.
 
 The generator makes the QR in your browser. Name mode encodes the Shortcut name; Insights mode also includes the exact metric text. Connection credentials come from your phone's existing settings; the generator does not add your deployment URL or secret.
 

@@ -68,6 +68,7 @@
     const openLink = document.getElementById('qrOpenLink');
     const preview = document.getElementById('qrPreview');
     const status = document.getElementById('qrStatus');
+    const advancedMetricText = document.getElementById('advancedMetricText');
     const shortcutSearch = document.getElementById('shortcutMetricSearch');
     const shortcutOptions = document.getElementById('shortcutMetricOptions');
     const shortcutSelectionStatus = document.getElementById('shortcutMetricSelectionStatus');
@@ -300,7 +301,12 @@
     nameInput.addEventListener('input', clearQr);
     metricTextInput.addEventListener('input', clearQr);
     document.getElementById('qrUseMetricText').addEventListener('click', () => {
-      if (!shortcutOutput.value && !generateShortcutText()) return;
+      if (!shortcutOutput.value && !generateShortcutText()) {
+        advancedMetricText.open = true;
+        shortcutSearch.scrollIntoView({ block: 'center' });
+        shortcutSearch.focus({ preventScroll: true });
+        return;
+      }
       metricTextInput.value = shortcutOutput.value;
       clearQr();
     });
@@ -339,6 +345,7 @@
     document.addEventListener('openhabits:metrics-changed', event => updateConfiguredMetrics(event.detail));
     document.addEventListener('openhabits:setup-logging', event => {
       const id = event.detail;
+      advancedMetricText.open = true;
       selectedMetricIds.clear();
       shortcutSearch.value = '';
       if (/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(id || '') && configuredMetrics.filter(metric => metric.metricID === id).length === 1) {

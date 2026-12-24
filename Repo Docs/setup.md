@@ -151,7 +151,7 @@ If either demo fails, use [Troubleshooting](guides/maintenance.md#troubleshootin
 
 ## 6. Make it yours
 
-Prefer one menu for everyday logging? The optional [OpenHabits shortcut](guides/logger.md) can pick up new metrics after Save and Apply and a sync. Existing shortcuts and automations work independently.
+Prefer one menu for everyday logging? In **2. Edit Config**, choose **Logger Menu → Enable logger menu**. Follow the [OpenHabits shortcut guide](guides/logger.md) to set it up on your phone. After that, new metrics appear when you apply and sync. Existing shortcuts and automations work independently.
 
 ### Create your first personal habit
 
@@ -160,7 +160,7 @@ Try a one-tap habit called **Flossed**:
 1. Open the Sheet's settings panel and use **Copy Current Configuration → Open Config Editor → Load Copied Configuration**.
 2. Under **Add a metric**, choose **Done / not done**, click **Add metric**, and change its Display Name to **Flossed**. Its generated Metric ID becomes `flossed`; keep that ID.
 3. Choose **Finish and Copy for OpenHabits**, return to the Sheet panel, paste the configuration, and choose **Save and Apply**. This creates its tracking row; ordinary configuration changes do not need a new deployment.
-4. Return to the editor, open Flossed, and choose **Set up logging for this metric**. The generator selects it and produces `[["flossed",1]]`. Choose **Copy metric text**.
+4. For a separate one-tap shortcut, open Flossed in the editor and choose **Advanced → Generate shortcut text**. The generator selects it and produces `[["flossed",1]]`. Choose **Copy metric text**.
 5. Duplicate **Metric(s) Logger Template**, rename the copy **Log Flossed**, and replace its entire **Text** action with the copied text. Confirm its **Run Shortcut** action calls **Insights**.
 6. Run **Log Flossed**, approve any permissions, and check that its Sheet cell is `1`. Add it to your Home Screen or a Shortcuts widget so it is easy to run after flossing. This recipe keeps the first recording, so a second tap that day leaves it at `1`.
 
