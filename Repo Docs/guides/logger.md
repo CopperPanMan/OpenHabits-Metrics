@@ -22,11 +22,11 @@ Don't see a menu after sync? Check for a current deployment, a saved menu and th
 
 Open **Floss** in Logger Menu. Keep the timestamp as the primary metric. Add your ratings and a text metric in order with **Add another metric**. Use the Metrics tab to enter prompts such as “Stress (1–10)”. A prompt describes the scale. It does not impose numeric bounds. Choose a fixed value where useful. Completions automatically supply 1 and timestamps need no input.
 
-On supported iPhones, tapping a metric or group gives one light haptic as soon as you select it. It acknowledges the tap. Wait for the recording result before assuming the Sheet has changed.
+You can [add vibration on selection](../shortcut-actions/OpenHabits.md#optional-vibration-on-selection) with a one-action Apple shortcut. This briefly opens Shortcuts when you tap a metric or group. The vibration acknowledges your selection. Wait for the recording result before assuming the Sheet has changed.
 
 A single form collects all requested values. **Cancel** discards the draft. **Save** sends all entries together once. The server determines timestamps and deadlines when processing the submission. Each metric retains its rules.
 
-After a confirmed save the logger finishes automatically and asks Scriptable to close the sheet. If **Recorded** remains visible, the save is complete. You can leave Scriptable. If only some entries succeed, read the warning and tap **Done**. Check the Sheet and correct just the affected entries.
+The menu clears on a one-tap action or Save. The logger requests dismissal automatically when the action finishes. Allow notifications from Scriptable for warnings, timer updates and sync results. If only some entries succeed or a confirmation is missing, check the Sheet and correct just the affected entries.
 
 ### Timers
 

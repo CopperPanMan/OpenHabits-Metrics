@@ -303,7 +303,7 @@ async function dispatch(raw, env) {
 
 // The form runs entirely in a local WebView. Only display data is passed in,
 // and all user-provided strings are rendered as text nodes.
-function showPage(model) {
+function showPage(model, openGroup) {
   const root = document.getElementById('app');
   const el = (tag, text, cls) => {
     const node = document.createElement(tag);
@@ -314,33 +314,28 @@ function showPage(model) {
   const button = (text, fn, cls = 'row') => {
     const b = el('button', text, cls);
     b.type = 'button';
-    b.onclick = fn;
-    return b;
-  };
-  // Use a real tap for WebKit's switch haptic. With no switch support the
-  // same label and change handler still work as an ordinary checkbox.
-  const metricButton = (name, select) => {
-    const tap = el('input', undefined, 'tap');
-    tap.type = 'checkbox';
-    tap.setAttribute('switch', '');
-    tap.setAttribute('role', 'button');
-    tap.setAttribute('aria-label', name);
-    tap.onchange = select;
-    tap.onkeydown = e => {
-      if (e.key === 'Enter' && !e.repeat) {
-        e.preventDefault();
-        select();
-      }
+    // Never select on touch-down. Ignore a click synthesized after a drag,
+    // even if this WebView delivers one after the scroll has ended.
+    let start, dragged = false;
+    b.onpointerdown = e => {
+      start = [e.clientX, e.clientY];
+      dragged = false;
     };
-    const row = el('label', undefined, 'row metric');
-    row.append(tap);
-    return row;
+    const track = e => {
+      if (start && Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 10) dragged = true;
+    };
+    b.onpointermove = track;
+    b.onpointercancel = () => { start = null; dragged = true; };
+    b.onpointerup = e => { track(e); start = null; };
+    b.onkeydown = () => { dragged = false; };
+    b.onclick = () => { if (!dragged) fn(); };
+    return b;
   };
   let submitted = false;
   const send = value => {
     if (submitted) return;
     submitted = true;
-    root.replaceChildren(el('h1', value ? 'Working…' : 'Canceled'), el('p', value ? 'Wait for confirmation.' : 'No entries sent.'));
+    root.replaceChildren();
     completion(JSON.stringify(value));
   };
   const back = () => model.direct ? send(null) : menu();
@@ -387,7 +382,7 @@ function showPage(model) {
   }
   function menu() {
     root.replaceChildren(el('div', new Date().toLocaleDateString(undefined, {weekday: 'long', month: 'short', day: 'numeric'}), 'date'), el('h1', 'OpenHabits'));
-    if (model.preview) root.append(el('p', 'Preview menu · Logs go to your live Sheet.'));
+    if (model.preview) root.append(el('p', 'Preview 3 · Tap helper ' + (model.tap ? 'on' : 'off') + ' · Logs go to your live Sheet.'));
     if (!model.ready) root.append(el('p', model.problem || 'Choose Sync OpenHabits to load your menu. Check Insights settings if you are new here.'));
     else if (!model.fresh) root.append(el('p', 'Status out of date. Choose Sync OpenHabits to refresh completion.'));
     else if (!model.items.length) root.append(el('p', 'No menu items yet. Add one in the editor, then choose Sync OpenHabits.'));
@@ -401,10 +396,11 @@ function showPage(model) {
       const select = () => {
         if (submitted) return;
         if (row.pending && !row.running) return review(row);
+        if (model.tap && row.action === 'log') return send({tap: row.id});
         if (row.prompts.length) return form(row);
         send({id: row.id});
       };
-      const b = row.action === 'log' ? metricButton(row.name, select) : button('', select);
+      const b = button('', select);
       const timer = row.action === 'timer';
       const icon = timer ? row.running ? '■' : '▶' : row.action === 'shortcut' ? '↗' : row.complete ? '✓' : '○';
       const suffix = timer ? row.running ? 'Stop' : row.pending ? 'Review' : 'Start' : row.prompts.length ? '›' : '';
@@ -416,7 +412,9 @@ function showPage(model) {
     root.append(list, button('Sync OpenHabits', () => send({action: 'sync'}), 'link'),
       button('Settings', () => send({action: 'settings'}), 'link'));
   }
-  if (model.direct) form(model.items[0]); else menu();
+  if (model.direct) form(model.items[0]);
+  else if (openGroup) form(model.items.find(row => row.id === openGroup));
+  else menu();
 }
 
 const pageHTML = `<!doctype html><html lang="en"><head>
@@ -429,10 +427,8 @@ const pageHTML = `<!doctype html><html lang="en"><head>
 main{max-width:38rem;margin:auto;padding:24px 16px calc(30px + env(safe-area-inset-bottom))}
 h1{letter-spacing:-1px;font-size:32px;margin:4px 0 19px}h2,.date{font-size:14px;color:var(--sub);font-weight:600}
 h2{padding:14px;margin:0;background:var(--bg)}p{font-size:15px;line-height:1.4;color:var(--sub)}
-.list{overflow:hidden;border-radius:18px;margin-bottom:14px}button,.metric,form input,textarea{font:inherit;display:block;width:100%;padding:14px;border:0;color:inherit;background:var(--paper)}
-button,.metric{cursor:pointer;min-height:50px;touch-action:manipulation} button:active,.metric:active{opacity:.55}
-.metric{position:relative;overflow:hidden}.metric:focus-within{outline:2px solid var(--accent);outline-offset:-3px}
-.tap{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.list{overflow:hidden;border-radius:18px;margin-bottom:14px}button,form input,textarea{font:inherit;display:block;width:100%;padding:14px;border:0;color:inherit;background:var(--paper)}
+button{cursor:pointer;min-height:50px;touch-action:manipulation} button:active{opacity:.55}
 .row{display:flex;align-items:center;text-align:left;gap:12px;border-bottom:1px solid var(--line)}
 .row:last-child{border:0}.label{flex:1;overflow-wrap:anywhere}.hint{font-size:15px;color:var(--sub)}
 .icon{color:var(--accent);width:22px;text-align:center;font-weight:650}.complete .label{color:var(--sub)}
@@ -483,26 +479,17 @@ async function runShortcut(name, input) {
   return response?.result;
 }
 
-// Runs in the WebView. Confirmed logs can finish immediately. Leave other
-// results (especially partial writes and pending time) on screen to read.
-function showResult(message, failed, acknowledge) {
-  const app = document.getElementById('app');
-  const title = document.createElement('h1');
-  title.textContent = failed ? 'Check OpenHabits' : 'OpenHabits';
-  const detail = document.createElement('p');
-  detail.textContent = message;
-  detail.setAttribute('role', failed ? 'alert' : 'status');
-  app.replaceChildren(title, detail);
-  if (acknowledge) {
-    const done = document.createElement('button');
-    done.type = 'button';
-    done.className = 'primary';
-    done.textContent = 'Done';
-    done.onclick = () => {
-      done.disabled = true;
-      completion(true);
-    };
-    app.append(done);
+// This optional shortcut contains only Vibrate Device. A missing helper or
+// a lost callback must not trigger a retry or prevent the actual log.
+async function vibrate() {
+  let timeout;
+  try {
+    const limit = new Promise(resolve => { timeout = Timer.schedule(1500, false, () => resolve()); });
+    await Promise.race([runShortcut('OpenHabits Tap'), limit]);
+  } catch (_) {
+    // The vibration shortcut may still be syncing to this phone.
+  } finally {
+    timeout?.invalidate();
   }
 }
 
@@ -512,12 +499,11 @@ function finishSheet() {
   try {
     Safari.open('scriptable:///run/' + encodeURIComponent(Script.name()) + '?finish=1');
   } catch (_) {
-    // The result is already visible. A host that cannot close the sheet
-    // must never turn a confirmed write into an error or another submission.
+    // A host unable to dismiss must never cause another submission.
   }
 }
 
-async function launch(raw) {
+async function launch(raw, tap) {
   let view, closed, dismissed = false;
   const env = {
     now: () => new Date(), run: runShortcut,
@@ -527,13 +513,24 @@ async function launch(raw) {
         complete: row.complete, running: row.running, pending: row.pending, pendingLabel: duration(row.pending || 0),
         previousLabel: row.unconfirmed ? duration(row.unconfirmed) : null
       }));
-      const data = JSON.stringify({...model, metrics: undefined, items, direct: !!direct});
+      const data = JSON.stringify({...model, metrics: undefined, items, direct: !!direct, tap});
       view = new WebView();
       await view.loadHTML(pageHTML);
-      const chosen = view.evaluateJavaScript('(' + showPage.toString() + ')(' + data + ')', true);
+      const render = id => view.evaluateJavaScript('(' + showPage.toString() + ')(' + data + ',' + JSON.stringify(id) + ')', true);
+      let chosen = render(null);
       closed = view.present(false).then(() => { dismissed = true; return null; });
-      const result = await Promise.race([chosen, closed]);
-      return result ? JSON.parse(result) : null;
+      while (true) {
+        const result = await Promise.race([chosen, closed]);
+        const selection = result ? JSON.parse(result) : null;
+        if (!selection?.tap) return selection;
+        const row = items.find(r => r.id === selection.tap && r.action === 'log');
+        check(tap && !direct && row, 'Invalid metric selection.');
+        await vibrate();
+        if (!row.prompts.length) return {id: row.id};
+        if (dismissed) return null;
+        // The next callback is for Save or another selection after Cancel.
+        chosen = render(row.id);
+      }
     }
   };
   let message, failed = false;
@@ -544,24 +541,20 @@ async function launch(raw) {
     failed = true;
     message = error.message || 'OpenHabits could not finish. Check the Sheet before trying again.';
   }
-  if (closed && !dismissed) {
-    if (message) {
-      const acknowledge = failed || message !== RECORDED;
-      const code = '(' + showResult.toString() + ')(' + JSON.stringify(message) + ',' + failed + ',' + acknowledge + ')';
-      await Promise.race([view.evaluateJavaScript(code, acknowledge), closed]);
+  // No results page. Preserve warnings and timer/sync feedback outside the
+  // sheet, even if the caller has already dismissed it.
+  try {
+    if (message && (failed || ![RECORDED, 'Settings closed.', 'Shortcut finished.'].includes(message))) {
+      const n = new Notification();
+      n.title = failed ? 'Check OpenHabits' : 'OpenHabits';
+      n.body = message;
+      await n.schedule();
     }
-    if (!dismissed) finishSheet();
-  } else if (message && failed && !dismissed) {
-    const alert = new Alert();
-    alert.title = 'Check OpenHabits';
-    alert.message = message;
-    alert.addAction('OK');
-    await alert.presentAlert();
-  } else if (message && (failed || message !== RECORDED)) {
-    const n = new Notification();
-    n.title = failed ? 'Check OpenHabits' : 'OpenHabits';
-    n.body = message;
-    await n.schedule();
+  } catch (_) {
+    // Notification permissions should never re-open the logger or replay a write.
+    console.warn('OpenHabits could not display its notification. Check the Sheet before retrying.');
+  } finally {
+    if (closed && !dismissed) finishSheet();
   }
 }
 
@@ -572,7 +565,7 @@ if (typeof Script !== 'undefined') {
     const request = args.queryParameters?.request;
     const input = request === undefined ? args.shortcutParameter :
       request.startsWith('v1:') ? request.slice(3) : 'invalid request';
-    await launch(input);
+    await launch(input, args.queryParameters?.tap === '1');
   }
   Script.complete();
 }

@@ -312,7 +312,7 @@ test('phone form uses plain labels, validates before Save and submits only once'
     {name:'Score', id:'rating', type:'number'}, {name:'Notes', id:'note', type:'text'}
   ]}]};
   vm.runInContext('('+api.showPage.toString()+')('+JSON.stringify(data)+')',form);
-  const open = () => root.children[2].children[0].children[0].onchange();
+  const open = () => root.children[2].children[0].onclick();
   open();
   assert.equal(root.children[0].textContent,'<title>');
   root.children[1].children.at(-1).onclick();
@@ -332,7 +332,25 @@ test('phone form uses plain labels, validates before Save and submits only once'
   assert.deepEqual(results,[{id:'night',answers:{rating:'7',note:note.value}}]);
 });
 
-test('only a direct metric tap uses the switch haptic, before prompts or one-tap submission', () => {
+function rowAt(root,index) {
+  return root.children.find(el => el.className === 'list').children[index];
+}
+
+function drag(row, cancel = false) {
+  row.onpointerdown({clientX:21,clientY:50});
+  row.onpointermove({clientX:22,clientY:100});
+  if (cancel) row.onpointercancel();
+  else row.onpointerup({clientX:21,clientY:51});
+  row.onclick({detail:1}); // Some WebViews still emit a click after a pan.
+}
+
+function tap(row) {
+  row.onpointerdown({clientX:23,clientY:60});
+  row.onpointerup({clientX:24,clientY:61});
+  row.onclick({detail:1});
+}
+
+test('drag, pointer cancellation and touch-down never activate a row, even with tap feedback enabled', () => {
   const {root,form,results} = pageContext();
   const rows = [
     {id:'night', name:'Evening', action:'log', prompts:[{id:'rating', name:'Rating', type:'number'}]},
@@ -340,92 +358,155 @@ test('only a direct metric tap uses the switch haptic, before prompts or one-tap
     {id:'work', name:'Work', action:'timer', prompts:[]},
     {id:'health', name:'Weight', action:'shortcut', prompts:[]}
   ];
-  const model = {ready:true,fresh:true,items:rows};
+  const model = {ready:true,fresh:true,items:rows,tap:true};
   vm.runInContext('('+api.showPage.toString()+')('+JSON.stringify(model)+')',form);
-  const list = () => root.children[2].children;
-  const [night,glass,work,health] = list();
-  for (const row of [night,glass]) {
-    assert.equal(row.tag,'label');
-    const tap = row.children[0];
-    assert.equal(tap.type,'checkbox');
-    assert.equal(tap.switch,'');
-    assert.equal(tap['aria-label'],row.children[2].textContent);
-    assert.equal(row.onclick,undefined);
-  }
-  assert.deepEqual([work,health,...root.children.slice(3)].map(b=>b.tag),Array(4).fill('button'));
   assert.equal(root.children[3].textContent,'Sync OpenHabits');
-  night.children[0].onchange();
-  assert.equal(root.children[1].tag,'form');
-  root.children[1].children.at(-1).onclick(); // Cancel
-  assert.deepEqual(results,[]);
-  const tap = list()[1].children[0];
-  tap.onchange();
-  tap.onchange();
-  assert.deepEqual(results,[{id:'glass'}]);
+  for (const b of [...root.children[2].children,...root.children.slice(3)]) {
+    assert.equal(b.tag,'button');
+    assert.equal(b.children.some(c => c.tag==='input'),false);
+    drag(b);
+    drag(b,true);
+    b.onpointerdown({clientX:15,clientY:10});
+    b.onpointercancel();
+    b.onclick();
+    assert.deepEqual(results,[]);
+  }
+  const one = rowAt(root,1);
+  tap(one);
+  tap(one);
+  assert.deepEqual(results,[{tap:'glass'}]);
+  assert.equal(root.children.length,0);
 });
 
-function tapWater(root) {
-  root.children.find(el => el.className === 'list').children[1].children[0].onchange();
-}
+function tapWater(root) { tap(rowAt(root,1)); }
 
-async function runSheet({request = 'v1:', finish, choose, reply, dismissFails = false}) {
+async function runSheet({request = 'v1:', finish, feedback, choose, reply, buzz,
+    dismissFails = false, notifyFails = false}) {
   const p = phone(), {root,form} = pageContext();
-  const events = [];
+  const events = [], notifications = [];
   const fm = {
     bookmarkedPath: () => 'Shortcuts', joinPath: (a,b) => a+'/'+b, documentsDirectory: () => 'Scriptable',
     fileExists: file => /settings|lockoutCache/.test(file), isFileDownloaded: () => true, fileName: p=>p,
-    readString: () => JSON.stringify(p.cache)
+    readString: () => JSON.stringify(p.cache),
+    writeString: (file,value) => p.store.write(file.split('/').pop(),JSON.parse(value))
   };
   class CallbackURL {
     addParameter(key,value) { this[key] = value; }
-    async open() { return {result:await (reply || p.run)(this.name,this.text)}; }
+    async open() {
+      if (this.name === 'OpenHabits Tap') {
+        events.push(['tap',this.input,this.text]);
+        return buzz?.();
+      }
+      return {result:await (reply || p.run)(this.name,this.text)};
+    }
   }
   class WebView {
-    loadHTML() {}
-    present() { return new Promise(() => {}); } // No host Done button.
+    loadHTML(html) {
+      assert.doesNotMatch(html,/\.tap\{|\.metric\{/);
+    }
+    present() { return new Promise(() => {}); }
     evaluateJavaScript(code, callback) {
+      assert.equal(callback,true);
       return new Promise(resolve => {
         form.completion = resolve;
         vm.runInContext(code,form);
-        if (root.children[0].textContent === 'Check OpenHabits') {
-          assert.match(root.children[1].textContent,/water \(unconfirmed\)/);
-          const done = root.children.at(-1);
-          assert.equal(done.textContent,'Done');
-          events.push('acknowledge');
-          done.onclick();
-        } else if (callback) choose(root);
-        else resolve();
+        choose(root,events);
       });
     }
   }
-  const c = vm.createContext({WebView, CallbackURL, FileManager:{iCloud:()=>fm}, args:{queryParameters:{request,finish}},
+  class Notification {
+    async schedule() {
+      notifications.push([this.title,this.body]);
+      if (notifyFails) throw Error('Notifications unavailable');
+    }
+  }
+  const Timer = {schedule(ms,repeats,callback) {
+    const id = setImmediate(callback);
+    return {invalidate:()=>clearImmediate(id)};
+  }};
+  const c = vm.createContext({WebView,CallbackURL,Notification,Timer,FileManager:{iCloud:()=>fm},
+    args:{queryParameters:{request,finish,tap:feedback?'1':undefined}},
     Script:{name:()=>'OpenHabits Logger',complete:()=>events.push('complete')},
     Safari:{open(url) { events.push(url); if (dismissFails) throw Error('unavailable'); }}});
   await vm.runInContext('(async()=>{'+logger+'})()',c);
-  return {events,calls:p.calls,root};
+  return {events,calls:p.calls,root,notifications};
 }
 
-test('confirmed menu writes finish without a host button and the finish URL cannot replay input', async () => {
+const closed = ['scriptable:///run/OpenHabits%20Logger?finish=1','complete'];
+const feedbackEvent = ['tap',undefined,undefined];
+
+test('no result screen or Done button, and the finish URL cannot replay logging input', async () => {
   for (const dismissFails of [false,true]) {
-    const {calls,events,root} = await runSheet({dismissFails, choose:tapWater});
+    const {calls,events,root,notifications} = await runSheet({dismissFails,choose:tapWater});
     assert.deepEqual(calls,[['Insights','[["water",1]]']]);
-    assert.equal(root.children[1].textContent,'Recorded');
-    assert.deepEqual(events,['scriptable:///run/OpenHabits%20Logger?finish=1','complete']);
+    assert.equal(root.children.length,0);
+    assert.deepEqual(notifications,[]);
+    assert.deepEqual(events,closed);
     const finish = new URL(events[0]).searchParams.get('finish');
-    const second = await runSheet({finish,request:'v1:[["water",1]]'});
+    const second = await runSheet({finish,request:'v1:[["water",1]]',feedback:true});
     assert.deepEqual(second.events,['complete']);
     assert.deepEqual(second.calls,[]);
   }
 });
 
-test('an unconfirmed write stays visible until acknowledged and a direct cancellation sends nothing', async () => {
+test('one-tap logs call native feedback once without input and still record once if it fails or times out', async () => {
+  for (const buzz of [undefined,()=>{throw Error('missing')},()=>new Promise(()=>{})]) {
+    const result = await runSheet({feedback:true,buzz,choose:r=>{
+      drag(rowAt(r,0));
+      drag(rowAt(r,1),true);
+      tapWater(r);
+    }});
+    assert.deepEqual(result.events,[feedbackEvent,...closed]);
+    assert.deepEqual(result.calls,[['Insights','[["water",1]]']]);
+    assert.equal(result.root.children.length,0);
+  }
+});
+
+test('a group vibrates before its form, Cancel discards the draft, and Save records one batch with no second tap', async () => {
+  let stage = 0;
+  const result = await runSheet({feedback:true,choose:(r,events)=>{
+    if (!stage++) return tap(rowAt(r,0));
+    const f = r.children[1];
+    assert.equal(f.tag,'form');
+    assert.equal(events.length,stage-1);
+    if (stage === 2) {
+      f.children.at(-1).onclick();
+      tap(rowAt(r,0));
+    } else {
+      const [score,note] = f.inputs();
+      score.value='0';
+      note.value='A note';
+      f.onsubmit({preventDefault(){}});
+    }
+  }});
+  assert.deepEqual(result.calls,[['Insights','[["floss"],["rating",0],["note","A note"]]']]);
+  assert.deepEqual(result.events,[feedbackEvent,feedbackEvent,...closed]);
+  assert.equal(result.root.children.length,0);
+});
+
+test('warnings use notifications and direct cancel dismisses with no feedback, buttons or writes', async () => {
   const failed = await runSheet({choose:tapWater, reply:()=>({ok:true})});
-  assert.deepEqual(failed.events,['acknowledge','scriptable:///run/OpenHabits%20Logger?finish=1','complete']);
-  const cancel = await runSheet({request:'v1:{"action":"log","id":"night"}',
+  assert.deepEqual(failed.events,closed);
+  assert.equal(failed.root.children.length,0);
+  assert.match(failed.notifications[0][1],/water \(unconfirmed\)/);
+  const denied = await runSheet({choose:tapWater,reply:()=>({ok:false}),notifyFails:true});
+  assert.deepEqual(denied.events,closed);
+  const cancel = await runSheet({request:'v1:{"action":"log","id":"night"}',feedback:true,
     choose:r=>r.children[1].children.at(-1).onclick()});
   assert.deepEqual(cancel.calls,[]);
-  assert.equal(cancel.root.children[1].textContent,'No entries sent.');
-  assert.deepEqual(cancel.events,['scriptable:///run/OpenHabits%20Logger?finish=1','complete']);
+  assert.equal(cancel.root.children.length,0);
+  assert.deepEqual(cancel.events,closed);
+});
+
+test('custom shortcuts, settings, sync and timer actions never wait on a results page or vibrate', async () => {
+  for (const [choose,status] of [[r=>tap(rowAt(r,5))],[r=>tap(r.children.at(-1))],
+    [r=>tap(r.children.at(-2)),/No new snapshot/],[r=>tap(rowAt(r,4)),/Read started/]]) {
+    const result = await runSheet({choose,feedback:true});
+    assert.deepEqual(result.events,closed);
+    assert.equal(result.root.children.length,0);
+    if (status) assert.match(result.notifications[0][1],status);
+    else assert.deepEqual(result.notifications,[]);
+  }
 });
 
 test('closing the Scriptable sheet without Save exits without any callback', async () => {
