@@ -189,13 +189,17 @@ function installedName(name) {
   return name.trim();
 }
 
-async function submit(entries, env, timed = false) {
+async function submit(entries, env, {timed = false, menu = false} = {}) {
+  // OpenHabits Tap forwards this batch to Insights. A missing callback can
+  // mean the write already happened, so never try the other shortcut.
+  const target = menu && env.tap ? 'OpenHabits Tap' : 'Insights';
   let response;
   try {
-    const result = await env.run('Insights', JSON.stringify(entries));
+    const result = await env.run(target, JSON.stringify(entries));
+    if (result == null) throw new Error('Missing shortcut result');
     response = typeof result === 'string' ? JSON.parse(result) : result;
   } catch (_) {
-    throw new Error('No confirmation from Insights. Check the Sheet before retrying.' + (timed ? ' Time retained.' : ''));
+    throw new Error('No confirmation from ' + target + '. Check the Sheet before retrying.' + (timed ? ' Time retained.' : ''));
   }
   const failed = failures(entries, response, timed);
   check(!failed.length, 'Check the Sheet for ' + failed.join(', ') + '. Do not repeat confirmed entries.' + (timed ? ' Time retained.' : ''));
@@ -219,7 +223,7 @@ async function runTimer(row, command, env) {
   // An earlier timeout may have reached the server. Never resend uncertain
   // additive time automatically. Review it from the menu before continuing.
   if (prior) return 'Time retained. Review pending time in the menu before submitting.' + warning;
-  await submit([[id, duration(pendingSeconds)]], env, true);
+  await submit([[id, duration(pendingSeconds)]], env, {timed: true});
   clearSeconds(env.store, id, pendingSeconds);
   return name + ' · ' + duration(pendingSeconds) + ' recorded.' + warning;
 }
@@ -232,7 +236,7 @@ async function reviewTime(row, choice, seconds, env) {
     const state = env.store.read(TIMER_FILE);
     state[id].unconfirmed = seconds;
     env.store.write(TIMER_FILE, state);
-    await submit([[id, duration(seconds)]], env, true);
+    await submit([[id, duration(seconds)]], env, {timed: true});
     clearSeconds(env.store, id, seconds);
     return 'Pending time recorded.';
   }
@@ -298,12 +302,12 @@ async function dispatch(raw, env) {
     return 'Shortcut finished.';
   }
   if (item.action === 'timer') return runTimer(row, command?.command || (row.running ? 'stop' : 'start'), env);
-  return submit(collectEntries(item, answers, model.metrics), env);
+  return submit(collectEntries(item, answers, model.metrics), env, {menu: !command});
 }
 
 // The form runs entirely in a local WebView. Only display data is passed in,
 // and all user-provided strings are rendered as text nodes.
-function showPage(model, openGroup) {
+function showPage(model) {
   const root = document.getElementById('app');
   const el = (tag, text, cls) => {
     const node = document.createElement(tag);
@@ -382,7 +386,7 @@ function showPage(model, openGroup) {
   }
   function menu() {
     root.replaceChildren(el('div', new Date().toLocaleDateString(undefined, {weekday: 'long', month: 'short', day: 'numeric'}), 'date'), el('h1', 'OpenHabits'));
-    if (model.preview) root.append(el('p', 'Preview 3 · Tap helper ' + (model.tap ? 'on' : 'off') + ' · Logs go to your live Sheet.'));
+    if (model.preview) root.append(el('p', 'Preview 4 · Tap helper ' + (model.tap ? 'on' : 'off') + ' · Logs go to your live Sheet.'));
     if (!model.ready) root.append(el('p', model.problem || 'Choose Sync OpenHabits to load your menu. Check Insights settings if you are new here.'));
     else if (!model.fresh) root.append(el('p', 'Status out of date. Choose Sync OpenHabits to refresh completion.'));
     else if (!model.items.length) root.append(el('p', 'No menu items yet. Add one in the editor, then choose Sync OpenHabits.'));
@@ -396,7 +400,6 @@ function showPage(model, openGroup) {
       const select = () => {
         if (submitted) return;
         if (row.pending && !row.running) return review(row);
-        if (model.tap && row.action === 'log') return send({tap: row.id});
         if (row.prompts.length) return form(row);
         send({id: row.id});
       };
@@ -413,7 +416,6 @@ function showPage(model, openGroup) {
       button('Settings', () => send({action: 'settings'}), 'link'));
   }
   if (model.direct) form(model.items[0]);
-  else if (openGroup) form(model.items.find(row => row.id === openGroup));
   else menu();
 }
 
@@ -479,20 +481,6 @@ async function runShortcut(name, input) {
   return response?.result;
 }
 
-// This optional shortcut contains only Vibrate Device. A missing helper or
-// a lost callback must not trigger a retry or prevent the actual log.
-async function vibrate() {
-  let timeout;
-  try {
-    const limit = new Promise(resolve => { timeout = Timer.schedule(1500, false, () => resolve()); });
-    await Promise.race([runShortcut('OpenHabits Tap'), limit]);
-  } catch (_) {
-    // The vibration shortcut may still be syncing to this phone.
-  } finally {
-    timeout?.invalidate();
-  }
-}
-
 // Scriptable has no WebView.dismiss(). Ask it to replace this presentation
 // with an empty run. Never pass the incoming request or any metric data.
 function finishSheet() {
@@ -504,9 +492,9 @@ function finishSheet() {
 }
 
 async function launch(raw, tap) {
-  let view, closed, dismissed = false;
+  let closed, dismissed = false;
   const env = {
-    now: () => new Date(), run: runShortcut,
+    now: () => new Date(), run: runShortcut, tap,
     async choose(model, direct) {
       const items = (direct ? [direct] : model.items).map(row => ({
         id: row.item.id, action: row.item.action, name: row.name, prompts: row.prompts,
@@ -514,23 +502,12 @@ async function launch(raw, tap) {
         previousLabel: row.unconfirmed ? duration(row.unconfirmed) : null
       }));
       const data = JSON.stringify({...model, metrics: undefined, items, direct: !!direct, tap});
-      view = new WebView();
+      const view = new WebView();
       await view.loadHTML(pageHTML);
-      const render = id => view.evaluateJavaScript('(' + showPage.toString() + ')(' + data + ',' + JSON.stringify(id) + ')', true);
-      let chosen = render(null);
+      const chosen = view.evaluateJavaScript('(' + showPage.toString() + ')(' + data + ')', true);
       closed = view.present(false).then(() => { dismissed = true; return null; });
-      while (true) {
-        const result = await Promise.race([chosen, closed]);
-        const selection = result ? JSON.parse(result) : null;
-        if (!selection?.tap) return selection;
-        const row = items.find(r => r.id === selection.tap && r.action === 'log');
-        check(tap && !direct && row, 'Invalid metric selection.');
-        await vibrate();
-        if (!row.prompts.length) return {id: row.id};
-        if (dismissed) return null;
-        // The next callback is for Save or another selection after Cancel.
-        chosen = render(row.id);
-      }
+      const result = await Promise.race([chosen, closed]);
+      return result ? JSON.parse(result) : null;
     }
   };
   let message, failed = false;

@@ -22,7 +22,7 @@ Don't see a menu after sync? Check for a current deployment, a saved menu and th
 
 Open **Floss** in Logger Menu. Keep the timestamp as the primary metric. Add your ratings and a text metric in order with **Add another metric**. Use the Metrics tab to enter prompts such as “Stress (1–10)”. A prompt describes the scale. It does not impose numeric bounds. Choose a fixed value where useful. Completions automatically supply 1 and timestamps need no input.
 
-You can [add vibration on selection](../shortcut-actions/OpenHabits.md#optional-vibration-on-selection) with a one-action Apple shortcut. This briefly opens Shortcuts when you tap a metric or group. The vibration acknowledges your selection. Wait for the recording result before assuming the Sheet has changed.
+You can [add vibration when logging](../shortcut-actions/OpenHabits.md#optional-vibration-when-logging) using **OpenHabits Tap**. A one-tap entry vibrates on selection. A form stays in Scriptable until you choose **Save**. The vibration indicates that submission has started. Wait for the recording result before assuming the Sheet has changed.
 
 A single form collects all requested values. **Cancel** discards the draft. **Save** sends all entries together once. The server determines timestamps and deadlines when processing the submission. Each metric retains its rules.
 

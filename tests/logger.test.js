@@ -374,16 +374,16 @@ test('drag, pointer cancellation and touch-down never activate a row, even with 
   const one = rowAt(root,1);
   tap(one);
   tap(one);
-  assert.deepEqual(results,[{tap:'glass'}]);
+  assert.deepEqual(results,[{id:'glass'}]);
   assert.equal(root.children.length,0);
 });
 
 function tapWater(root) { tap(rowAt(root,1)); }
 
-async function runSheet({request = 'v1:', finish, feedback, choose, reply, buzz,
+async function runSheet({request = 'v1:', finish, feedback, choose, reply,
     dismissFails = false, notifyFails = false}) {
   const p = phone(), {root,form} = pageContext();
-  const events = [], notifications = [];
+  const events = [], notifications = [], calls = [];
   const fm = {
     bookmarkedPath: () => 'Shortcuts', joinPath: (a,b) => a+'/'+b, documentsDirectory: () => 'Scriptable',
     fileExists: file => /settings|lockoutCache/.test(file), isFileDownloaded: () => true, fileName: p=>p,
@@ -393,11 +393,10 @@ async function runSheet({request = 'v1:', finish, feedback, choose, reply, buzz,
   class CallbackURL {
     addParameter(key,value) { this[key] = value; }
     async open() {
-      if (this.name === 'OpenHabits Tap') {
-        events.push(['tap',this.input,this.text]);
-        return buzz?.();
-      }
-      return {result:await (reply || p.run)(this.name,this.text)};
+      calls.push([this.name,this.text]);
+      // The native helper forwards the same text and returns the Insights result.
+      const target = this.name === 'OpenHabits Tap' ? 'Insights' : this.name;
+      return {result:await (reply || p.run)(target,this.text)};
     }
   }
   class WebView {
@@ -410,7 +409,7 @@ async function runSheet({request = 'v1:', finish, feedback, choose, reply, buzz,
       return new Promise(resolve => {
         form.completion = resolve;
         vm.runInContext(code,form);
-        choose(root,events);
+        choose(root,calls);
       });
     }
   }
@@ -420,20 +419,15 @@ async function runSheet({request = 'v1:', finish, feedback, choose, reply, buzz,
       if (notifyFails) throw Error('Notifications unavailable');
     }
   }
-  const Timer = {schedule(ms,repeats,callback) {
-    const id = setImmediate(callback);
-    return {invalidate:()=>clearImmediate(id)};
-  }};
-  const c = vm.createContext({WebView,CallbackURL,Notification,Timer,FileManager:{iCloud:()=>fm},
+  const c = vm.createContext({WebView,CallbackURL,Notification,FileManager:{iCloud:()=>fm},
     args:{queryParameters:{request,finish,tap:feedback?'1':undefined}},
     Script:{name:()=>'OpenHabits Logger',complete:()=>events.push('complete')},
     Safari:{open(url) { events.push(url); if (dismissFails) throw Error('unavailable'); }}});
   await vm.runInContext('(async()=>{'+logger+'})()',c);
-  return {events,calls:p.calls,root,notifications};
+  return {events,calls,root,notifications};
 }
 
 const closed = ['scriptable:///run/OpenHabits%20Logger?finish=1','complete'];
-const feedbackEvent = ['tap',undefined,undefined];
 
 test('no result screen or Done button, and the finish URL cannot replay logging input', async () => {
   for (const dismissFails of [false,true]) {
@@ -449,39 +443,79 @@ test('no result screen or Done button, and the finish URL cannot replay logging 
   }
 });
 
-test('one-tap logs call native feedback once without input and still record once if it fails or times out', async () => {
-  for (const buzz of [undefined,()=>{throw Error('missing')},()=>new Promise(()=>{})]) {
-    const result = await runSheet({feedback:true,buzz,choose:r=>{
-      drag(rowAt(r,0));
-      drag(rowAt(r,1),true);
-      tapWater(r);
-    }});
-    assert.deepEqual(result.events,[feedbackEvent,...closed]);
-    assert.deepEqual(result.calls,[['Insights','[["water",1]]']]);
-    assert.equal(result.root.children.length,0);
+test('one-tap menu logging takes one Shortcuts round trip and adds one unit on the simulated Sheet', async () => {
+  const f = setup({version:1,items});
+  const result = await runSheet({feedback:true,choose:r=>{
+    drag(rowAt(r,0));
+    drag(rowAt(r,1),true);
+    const water = rowAt(r,1);
+    tap(water);
+    tap(water);
+  },reply:(_,data)=>JSON.stringify(f.post(JSON.parse(data)))});
+  assert.deepEqual(result.calls,[['OpenHabits Tap','[["water",1]]']]);
+  assert.equal(f.get('water'),1);
+  assert.deepEqual(result.notifications,[]);
+  assert.deepEqual(result.events,closed);
+  assert.equal(result.root.children.length,0);
+});
+
+function saveGroup(root, noteText) {
+  tap(rowAt(root,0));
+  const form = root.children[1];
+  assert.equal(form.tag,'form');
+  const [score,note] = form.inputs();
+  score.value='0';
+  note.value=noteText;
+  form.onsubmit({preventDefault(){}});
+}
+
+test('groups open and cancel locally, then Save makes one call with the complete escaped batch', async () => {
+  const note = 'A "quote" & a newline\n🪥';
+  const result = await runSheet({feedback:true,choose:(root,calls)=>{
+    tap(rowAt(root,0));
+    const form = root.children[1];
+    assert.equal(form.tag,'form');
+    tap(form.children.at(-1));
+    assert.deepEqual(calls,[]);
+    saveGroup(root,note);
+  }});
+  assert.deepEqual(result.calls,[['OpenHabits Tap',JSON.stringify([['floss'],['rating',0],['note',note]])]]);
+  assert.deepEqual(result.notifications,[]);
+  assert.deepEqual(result.events,closed);
+});
+
+test('a missing helper, malformed response or lost acknowledgement never sends an additive fallback', async () => {
+  for (const reply of [()=>{throw Error('missing')},()=>undefined,()=>'',()=>'bad JSON',()=>({ok:true})]) {
+    const result = await runSheet({feedback:true,choose:tapWater,reply});
+    assert.deepEqual(result.calls,[['OpenHabits Tap','[["water",1]]']]);
+    assert.match(result.notifications[0][1],/Check the Sheet/);
+    assert.deepEqual(result.events,closed);
   }
 });
 
-test('a group vibrates before its form, Cancel discards the draft, and Save records one batch with no second tap', async () => {
-  let stage = 0;
-  const result = await runSheet({feedback:true,choose:(r,events)=>{
-    if (!stage++) return tap(rowAt(r,0));
-    const f = r.children[1];
-    assert.equal(f.tag,'form');
-    assert.equal(events.length,stage-1);
-    if (stage === 2) {
-      f.children.at(-1).onclick();
-      tap(rowAt(r,0));
-    } else {
-      const [score,note] = f.inputs();
-      score.value='0';
-      note.value='A note';
-      f.onsubmit({preventDefault(){}});
-    }
-  }});
-  assert.deepEqual(result.calls,[['Insights','[["floss"],["rating",0],["note","A note"]]']]);
-  assert.deepEqual(result.events,[feedbackEvent,feedbackEvent,...closed]);
-  assert.equal(result.root.children.length,0);
+test('partial group results from the helper retain per-metric warnings without replaying successful rows', async () => {
+  const result = await runSheet({feedback:true,choose:r=>saveGroup(r,'test'),reply:()=>({
+    ok:true,metricsByID:[{metricID:'floss',status:'kept_first'},{metricID:'rating',status:'written'},
+      {metricID:'note',status:'error',errors:['rejected']}]
+  })});
+  assert.equal(result.calls.length,1);
+  assert.equal(result.calls[0][0],'OpenHabits Tap');
+  assert.match(result.notifications[0][1],/note \(rejected\)/);
+  assert.doesNotMatch(result.notifications[0][1],/floss|rating/);
+});
+
+test('tap option preserves direct input, item commands and timer submissions through Insights', async () => {
+  for (const request of ['v1:[["water",1]]','v1:{"action":"log","id":"glass"}']) {
+    const result = await runSheet({feedback:true,request});
+    assert.deepEqual(result.calls,[['Insights','[["water",1]]']]);
+  }
+  const p = phone();
+  p.tap = true;
+  p.choose = () => ({id:'read'});
+  await api.dispatch('',p);
+  p.advance(10);
+  await api.dispatch('',p);
+  assert.deepEqual(p.calls,[['Insights','[["reading","00:00:10"]]']]);
 });
 
 test('warnings use notifications and direct cancel dismisses with no feedback, buttons or writes', async () => {
@@ -504,6 +538,7 @@ test('custom shortcuts, settings, sync and timer actions never wait on a results
     const result = await runSheet({choose,feedback:true});
     assert.deepEqual(result.events,closed);
     assert.equal(result.root.children.length,0);
+    assert.ok(result.calls.every(([name])=>name !== 'OpenHabits Tap'));
     if (status) assert.match(result.notifications[0][1],status);
     else assert.deepEqual(result.notifications,[]);
   }
