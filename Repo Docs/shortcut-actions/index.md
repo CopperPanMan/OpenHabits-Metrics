@@ -4,6 +4,7 @@ Complete manual action flows updated 2026-10-19 for OpenHabits Runtime 1.2.2 and
 
 | Shortcut | Full readout |
 | --- | --- |
+| OpenHabits (optional) | [Four native actions, installation, and phone checks](OpenHabits.md) |
 | Insights | [Setup, logging, cache/Calendar hooks, and Notion](Insights.md) |
 | Update Lockout Cache | [Prepare, native HTTP, commit, and status return](Update%20Lockout%20Cache.md) |
 | Toggle Timer Template | [Initialization, start/stop, start_overwrite, pending duration, acknowledgement, and screen-time helpers](Toggle%20Timer%20Template.md) |

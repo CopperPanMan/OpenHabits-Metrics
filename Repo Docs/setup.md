@@ -86,13 +86,13 @@ Each shortcut contains **Comment blocks with instructions**. Open it in the Shor
 | **[Metric(s) Logger Template](https://www.icloud.com/shortcuts/bca83c9f1d3340f38094778cfca093dc)** | Records one or more metrics. Comes ready for the water demo; duplicate it later for your own loggers. |
 | **[Toggle Timer Template](https://www.icloud.com/shortcuts/84c489c9e49b4721a8cf4346517aa654)** | Starts/stops a timer and records elapsed time. Used for the timer demo; keep it for anything you want to time. |
 
-**Also using iOS app protection?** Install all three below. For Calendar Alarms integration alone, install **Update Lockout Cache**; you do not need Locked or Allowed.
+**Also using iOS app protection?** Install all three below. For the optional [OpenHabits menu](guides/logger.md) or Calendar Alarms integration alone, install **Update Lockout Cache**. You can skip Locked and Allowed.
 
 | Shortcut & install link | What it does and why you need it |
 | --- | --- |
 | **[Locked](https://www.icloud.com/shortcuts/8e69881cff2d4c43a0194003c1cb86c7)** | Checks your rules when a protected app opens and redirects you when blocked. NOTE: *You will need to set an automation to run this whenever a protected app is opened (you choose the apps). Further instructions can be found inside the shortcut.*|
 | **[Allowed](https://www.icloud.com/shortcuts/6f039200e4e146789659301e609f085a)** | Handles allowed access and lets you request a temporary unlock. *Further instructions can be found inside the shortcut.*|
-| **[Update Lockout Cache](https://www.icloud.com/shortcuts/89f524dec58a4701af1e1d381a0d51fd)** | Refreshes the local metric/rule data used by iOS protection and OpenHabits reminders/task checks in Calendar Alarms. |
+| **[Update Lockout Cache](https://www.icloud.com/shortcuts/89f524dec58a4701af1e1d381a0d51fd)** | Refreshes the logger menu, iOS protection rules and Calendar Alarms reminder data. The menu calls this shortcut **Sync OpenHabits**. Keep its installed name. |
 
 **For screen-time tracking**, finish the basic demos first, then follow [screen-time setup](guides/ios-lockouts.md#add-a-screen-time-allowance). It covers the timer helpers, app automations, and verification.
 
@@ -151,6 +151,8 @@ If either demo fails, use [Troubleshooting](guides/maintenance.md#troubleshootin
 
 ## 6. Make it yours
 
+Prefer one menu for everyday logging? In **2. Edit Config**, choose **Logger Menu → Enable logger menu**. Follow the [OpenHabits shortcut guide](guides/logger.md) to set it up on your phone. After that, new metrics appear when you apply and sync. Existing shortcuts and automations work independently.
+
 ### Create your first personal habit
 
 Try a one-tap habit called **Flossed**:
@@ -158,13 +160,13 @@ Try a one-tap habit called **Flossed**:
 1. Open the Sheet's settings panel and use **Copy Current Configuration → Open Config Editor → Load Copied Configuration**.
 2. Under **Add a metric**, choose **Done / not done**, click **Add metric**, and change its Display Name to **Flossed**. Its generated Metric ID becomes `flossed`; keep that ID.
 3. Choose **Finish and Copy for OpenHabits**, return to the Sheet panel, paste the configuration, and choose **Save and Apply**. This creates its tracking row; ordinary configuration changes do not need a new deployment.
-4. Return to the editor, open Flossed, and choose **Set up logging for this metric**. The generator selects it and produces `[["flossed",1]]`. Choose **Copy metric text**.
+4. For a separate one-tap shortcut, open Flossed in the editor and choose **Advanced → Generate shortcut text**. The generator selects it and produces `[["flossed",1]]`. Choose **Copy metric text**.
 5. Duplicate **Metric(s) Logger Template**, rename the copy **Log Flossed**, and replace its entire **Text** action with the copied text. Confirm its **Run Shortcut** action calls **Insights**.
 6. Run **Log Flossed**, approve any permissions, and check that its Sheet cell is `1`. Add it to your Home Screen or a Shortcuts widget so it is easy to run after flossing. This recipe keeps the first recording, so a second tap that day leaves it at `1`.
 
 The same flow works for other metrics. See [logger input examples](guides/metrics.md) for values you enter each time, [timers](guides/timers.md) for durations, or [quick launchers](guides/launchers.md) for QR codes, NFC, and Siri.
 
-If you use iPhone app protection or Calendar Alarms reminders/task checks, run **Update Lockout Cache** without input on each iPhone after applying configuration changes.
+After applying changes, choose **Sync OpenHabits** in the logger menu on each iPhone. If you use app protection or Calendar Alarms without the menu, run **Update Lockout Cache** without input instead.
 
 <details>
 <summary>Organize a larger configuration and find advanced settings</summary>

@@ -68,6 +68,7 @@
     const openLink = document.getElementById('qrOpenLink');
     const preview = document.getElementById('qrPreview');
     const status = document.getElementById('qrStatus');
+    const advancedMetricText = document.getElementById('advancedMetricText');
     const shortcutSearch = document.getElementById('shortcutMetricSearch');
     const shortcutOptions = document.getElementById('shortcutMetricOptions');
     const shortcutSelectionStatus = document.getElementById('shortcutMetricSelectionStatus');
@@ -81,7 +82,32 @@
     let configuredMetrics = [];
     const selectedMetricIds = new Set();
     const fixedValues = new Map();
-    const modeNames = { dedicated: '', insights: 'Insights' };
+    const modeNames = { dedicated: '', insights: 'Insights', logger: 'OpenHabits' };
+    const loggerCommand = document.getElementById('loggerCommand');
+    const loggerInput = document.getElementById('loggerInput');
+    const qrCommand = document.getElementById('qrCommand');
+    if (loggerCommand) {
+      loggerCommand.addEventListener('change', () => { loggerInput.value = loggerCommand.value; });
+      document.getElementById('copyLoggerInput').addEventListener('click', async () => {
+        const status = document.getElementById('loggerStatus');
+        try {
+          await navigator.clipboard.writeText(loggerInput.value);
+          status.textContent = 'Command copied.';
+        } catch (_) {
+          loggerInput.focus();
+          loggerInput.select();
+          status.textContent = 'Copy the selected command manually.';
+        }
+      });
+      document.getElementById('loggerQr').addEventListener('click', () => {
+        modeNames[currentMode] = nameInput.value;
+        modeInput.value = currentMode = 'logger';
+        nameInput.value = modeNames.logger;
+        updateMode();
+        generate();
+        preview.scrollIntoView({ block: 'center' });
+      });
+    }
     let currentMode = modeInput.value;
 
     function renderShortcutOptions() {
@@ -217,7 +243,14 @@
       try {
         const shortcutName = normalizeShortcutName(nameInput.value);
         if (!shortcutName) throw new Error('Enter a Shortcut name first.');
-        const url = modeInput.value === 'insights' ? buildInsightsUrl(metricTextInput.value, shortcutName) : buildShortcutUrl(shortcutName);
+        let url = buildShortcutUrl(shortcutName);
+        if (modeInput.value === 'insights') url = buildInsightsUrl(metricTextInput.value, shortcutName);
+        if (modeInput.value === 'logger') {
+          if (!qrCommand.value || ![...loggerCommand.options].some(o => o.value === qrCommand.value)) {
+            throw new Error('Choose a current action under Shortcuts & Automation and generate its QR again.');
+          }
+          url += '&input=text&text=' + encodeURIComponent(qrCommand.value);
+        }
         nameInput.value = shortcutName;
         drawQr(url, shortcutName);
         urlInput.value = url;
@@ -244,6 +277,14 @@
     function updateMode() {
       const insights = modeInput.value === 'insights';
       metricTextGroup.hidden = !insights;
+      const commandGroup = document.getElementById('qrCommandGroup');
+      if (commandGroup) commandGroup.hidden = modeInput.value !== 'logger';
+      if (modeInput.value === 'logger') {
+        qrCommand.value = loggerInput.value;
+        modeHint.textContent = 'Run the selected command on a phone with the same synced menu.';
+        nameInput.placeholder = 'OpenHabits';
+        return;
+      }
       modeHint.textContent = insights
         ? 'Log metrics without a separate logger Shortcut for each metric. Insights must still be installed and set up on your phone. The QR sends fixed input; it does not ask for values.'
         : 'Launch an installed Shortcut by its exact name. Use this for loggers that ask for input or perform other actions.';
@@ -260,7 +301,12 @@
     nameInput.addEventListener('input', clearQr);
     metricTextInput.addEventListener('input', clearQr);
     document.getElementById('qrUseMetricText').addEventListener('click', () => {
-      if (!shortcutOutput.value && !generateShortcutText()) return;
+      if (!shortcutOutput.value && !generateShortcutText()) {
+        advancedMetricText.open = true;
+        shortcutSearch.scrollIntoView({ block: 'center' });
+        shortcutSearch.focus({ preventScroll: true });
+        return;
+      }
       metricTextInput.value = shortcutOutput.value;
       clearQr();
     });
@@ -299,6 +345,7 @@
     document.addEventListener('openhabits:metrics-changed', event => updateConfiguredMetrics(event.detail));
     document.addEventListener('openhabits:setup-logging', event => {
       const id = event.detail;
+      advancedMetricText.open = true;
       selectedMetricIds.clear();
       shortcutSearch.value = '';
       if (/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(id || '') && configuredMetrics.filter(metric => metric.metricID === id).length === 1) {

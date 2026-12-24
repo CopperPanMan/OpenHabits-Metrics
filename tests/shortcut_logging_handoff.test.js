@@ -40,6 +40,7 @@ const metrics = [
 test('logging handoff replaces an earlier selection, clears search and focuses ready-to-copy text', () => {
   const { elements, dispatch } = loadGenerator(metrics);
   dispatch('openhabits:setup-logging', 'water');
+  assert.equal(elements.advancedMetricText.open, true);
   assert.equal(elements.shortcutMetricOutput.value, '[["water",<water_provided_input>]]');
   elements.shortcutMetricSearch.value = 'water';
   elements.shortcutMetricSearch.fire('input');
@@ -51,6 +52,19 @@ test('logging handoff replaces an earlier selection, clears search and focuses r
   assert.equal(elements.shortcutMetricOutput.scrolled, true);
   assert.equal(elements.shortcutMetricOutput.focused, true);
   assert.match(elements.shortcutMetricStatus.textContent, /Ready to paste/);
+});
+
+test('Insights QR reveals the advanced picker only when no metric text is ready', () => {
+  const { elements, dispatch } = loadGenerator(metrics);
+  elements.qrUseMetricText.fire('click');
+  assert.equal(elements.advancedMetricText.open, true);
+  assert.equal(elements.shortcutMetricSearch.focused, true);
+  assert.match(elements.shortcutMetricStatus.textContent, /Select at least one metric/);
+  dispatch('openhabits:setup-logging', 'flossed');
+  elements.advancedMetricText.open = false;
+  elements.qrUseMetricText.fire('click');
+  assert.equal(elements.qrMetricText.value, '[["flossed",1]]');
+  assert.equal(elements.advancedMetricText.open, false);
 });
 
 test('logging handoff uses current metric types and clears stale output for removed metrics', () => {

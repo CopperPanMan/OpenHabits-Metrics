@@ -42,12 +42,14 @@
       <div class="tabs" role="tablist" aria-label="Config Sections">
         <button class="tab active" data-tab="metrics" role="tab" aria-selected="true">Metrics</button>
         <button class="tab" data-tab="blocks" role="tab" aria-selected="false">Blocks</button>
+        <button class="tab" id="loggerTab" data-tab="logger" role="tab" aria-selected="false" aria-controls="tab-logger">Logger Menu</button>
       </div>
       <p id="tabExplainer" class="tab-explainer">Metrics are individual pieces of data being logged</p>
 
       <p id="reorderStatus" class="sr-only" role="status" aria-live="polite"></p>
       <div id="tab-metrics" class="tab-panel active"></div>
       <div id="tab-blocks" class="tab-panel"></div>
+      <div id="tab-logger" class="tab-panel"></div>
     </section>
 
     <section class="panel">
@@ -68,20 +70,36 @@
       </details>
     </section>
 
-    <section class="panel" aria-labelledby="metricTextHeading">
-      <h2 id="metricTextHeading">Shortcut-ready metric text</h2>
-      <p>For a new metric, first use <strong>Finish and Copy for OpenHabits → Save and Apply</strong> in your Sheet. Then duplicate <strong>Metric(s) Logger Template</strong>, rename it, and paste the text below into its <strong>Text</strong> action. Run your logger once and check its Sheet cell.</p>
-      <p>Select metrics, then copy the generated text into your logger’s <strong>Text</strong> action. Completion and timestamp entries are ready to run. Other types use a named placeholder such as <code>&lt;water_provided_input&gt;</code>; replace it with the magic variable from the input action for that metric, or enter a fixed value below. Fixed text values are escaped automatically. See <a href="https://github.com/CopperPanMan/OpenHabits-Metrics/blob/main/Repo%20Docs/guides/metrics.md">logger setup</a> for live free-form text.</p>
-      <label for="shortcutMetricSearch">Find configured metrics</label>
-      <input id="shortcutMetricSearch" type="search" autocomplete="off" placeholder="Search by name or metric ID">
-      <fieldset class="metric-multi-select">
-        <legend class="visually-hidden">Select metrics for Shortcut text</legend>
-        <div id="shortcutMetricOptions" class="metric-option-list" role="group" aria-describedby="shortcutMetricSelectionStatus"></div>
-      </fieldset>
-      <p id="shortcutMetricSelectionStatus" class="field-hint" aria-live="polite">No metrics selected.</p>
-      <div class="row gap"><button id="shortcutTextGenerate" type="button">Generate metric text</button><button id="shortcutTextCopy" class="secondary" type="button">Copy metric text</button></div>
-      <label for="shortcutMetricOutput">Generated metric text</label><input id="shortcutMetricOutput" readonly>
-      <p id="shortcutMetricStatus" class="status" aria-live="polite"></p>
+    <section class="panel" aria-labelledby="automationHeading">
+      <div class="section-header">
+        <h2 id="automationHeading">Shortcuts &amp; Automation</h2>
+        <button type="button" id="openLoggerMenu" class="secondary" aria-controls="tab-logger">Set up logger menu</button>
+      </div>
+      <p>Run <strong>OpenHabits</strong> with no input to open your menu. To run one action directly, copy its command into <strong>Text → Run Shortcut</strong>. <a href="https://github.com/CopperPanMan/OpenHabits-Metrics/blob/main/Repo%20Docs/guides/build-your-own-shortcuts.md">Build your own shortcuts</a></p>
+      <div class="grid">
+        <div><label for="loggerCommand">Action</label><select id="loggerCommand"></select></div>
+        <div><label for="loggerInput">Shortcut Input</label><input id="loggerInput" readonly></div>
+      </div>
+      <div class="row gap">
+        <button type="button" id="copyLoggerInput">Copy command</button>
+        <button type="button" class="secondary" id="loggerQr">Generate command QR</button>
+      </div>
+      <p class="status" id="loggerStatus" aria-live="polite"></p>
+      <details id="advancedMetricText">
+        <summary>Advanced · Shortcut-ready metric text</summary>
+        <p>Use this for a separate shortcut, automation or direct Insights QR code. For a dedicated logger, duplicate <strong>Metric(s) Logger Template</strong> and paste the generated text into its <strong>Text</strong> action. Apply new metrics in your Sheet before logging.</p>
+        <p>Completions and timestamps are ready to run. For other values, enter a fixed value or replace each placeholder such as <code>&lt;water_provided_input&gt;</code> with the matching Shortcuts variable. See <a href="https://github.com/CopperPanMan/OpenHabits-Metrics/blob/main/Repo%20Docs/guides/metrics.md">logger setup</a> for free-form text.</p>
+        <label for="shortcutMetricSearch">Find configured metrics</label>
+        <input id="shortcutMetricSearch" type="search" autocomplete="off" placeholder="Search by name or metric ID">
+        <fieldset class="metric-multi-select">
+          <legend class="visually-hidden">Select metrics for Shortcut text</legend>
+          <div id="shortcutMetricOptions" class="metric-option-list" role="group" aria-describedby="shortcutMetricSelectionStatus"></div>
+        </fieldset>
+        <p id="shortcutMetricSelectionStatus" class="field-hint" aria-live="polite">No metrics selected.</p>
+        <div class="row gap"><button id="shortcutTextGenerate" type="button">Generate metric text</button><button id="shortcutTextCopy" class="secondary" type="button">Copy metric text</button></div>
+        <label for="shortcutMetricOutput">Generated metric text</label><input id="shortcutMetricOutput" readonly>
+        <p id="shortcutMetricStatus" class="status" aria-live="polite"></p>
+      </details>
     </section>
 
     <section class="panel" aria-labelledby="shortcutQrHeading">
@@ -90,17 +108,21 @@
       <div class="qr-layout">
         <div class="qr-controls">
           <label for="qrLaunchMode">Mode</label>
-          <select id="qrLaunchMode"><option value="dedicated">Launch your shortcut by name (default)</option><option value="insights">Launch Insights with metric input</option></select>
+          <select id="qrLaunchMode"><option value="dedicated">Launch your shortcut by name (default)</option><option value="insights">Launch Insights with metric input</option><option value="logger">Launch OpenHabits with a command</option></select>
           <p id="qrModeHint" class="field-hint"></p>
 
           <label for="qrShortcutName">Shortcut name</label>
           <input id="qrShortcutName" type="text" autocomplete="off" placeholder="Log Meditation" />
           <p class="field-hint">Enter the name exactly as it appears in Apple Shortcuts.</p>
 
+          <div id="qrCommandGroup" hidden>
+            <label for="qrCommand">OpenHabits command</label><input id="qrCommand" readonly>
+            <p class="field-hint">Use Generate command QR under Shortcuts &amp; Automation to set the command.</p>
+          </div>
           <div id="qrMetricTextGroup" hidden>
             <label for="qrMetricText">Shortcut-ready metric text</label>
             <textarea id="qrMetricText" rows="3" placeholder='[["flossed",1],["last_drank"]]'></textarea>
-            <p class="field-hint">Paste the generated text from above. Replace all input placeholders with fixed values before generating this QR.</p>
+            <p class="field-hint">Paste metric text or generate it under Shortcuts &amp; Automation → Advanced. Replace all placeholders with fixed values before generating this QR.</p>
             <button id="qrUseMetricText" class="secondary" type="button">Use generated metric text</button>
           </div>
 
