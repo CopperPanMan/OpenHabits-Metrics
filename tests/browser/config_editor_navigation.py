@@ -9,6 +9,7 @@ import functools
 import json
 import shutil
 import threading
+from urllib.parse import parse_qs, urlsplit
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -58,6 +59,18 @@ def check_editor(page):
 
     load(CONFIG)
     expect(page.locator('.editor-card[open]')).to_have_count(0)
+    # Opening the tab is navigation only. Opting in remains an explicit edit.
+    opened(page.locator('#advancedTools'), False)
+    expect(page.locator('#shortcutMetricSearch')).to_be_hidden()
+    expect(page.locator('#loggerCommand')).to_be_hidden()
+    page.locator('#openLoggerMenu').click()
+    expect(page.get_by_role('tab', name='Logger Menu')).to_have_attribute('aria-selected', 'true')
+    page.get_by_role('button', name='Enable logger menu').click()
+    expect(page.locator('#openLoggerMenu')).to_have_text('Edit logger menu')
+    expect(page.locator('#tab-logger .logger-card')).to_have_count(2)
+    expect(page.get_by_label('Move completed items to the bottom', exact=True)).not_to_be_checked()
+    page.locator('#undoBtn').click()
+    expect(page.locator('#openLoggerMenu')).to_have_text('Set up logger menu')
     tab('Metrics')
     expect(page.get_by_role('tab', name='Global', exact=True)).to_have_count(0)
     expect(page.locator('details[data-section-key="metric-settings"]')).to_have_js_property('open', False)
@@ -446,7 +459,44 @@ def check_folders_and_qr(page):
     # Stub the unchanged QR drawing library; check form behavior and exact URL input.
     page.evaluate("window.qrcode = () => ({addData() {}, make() {}, getModuleCount: () => 21, isDark: () => true})")
     expect(page.locator('#qrMetricSelect')).to_have_count(0)
-    expect(page.locator('#qrLaunchMode')).to_have_value('dedicated')
+    expect(page.locator('#qrLaunchMode')).to_have_value('logger')
+    expect(page.locator('#qrGenerateBtn')).to_be_disabled()
+    expect(page.locator('#qrShortcutName')).to_be_hidden()
+    expect(page.locator('#qrMenuHint')).to_contain_text('Set up logger menu')
+    configured = copy.deepcopy(exported)
+    configured['loggerMenu'] = {'version': 1, 'items': [
+        {'action': 'log', 'name': 'Check in', 'id': 'morning', 'fields': [{'metricID': 'plan'}, {'metricID': 'water'}]},
+        {'action': 'timer', 'id': 'work', 'metricID': 'focus'},
+        {'action': 'shortcut', 'id': 'health', 'shortcut': 'Record Weight'}
+    ]}
+    load(configured)
+    expect(page.locator('#qrMenuItem')).to_have_value('')
+    expect(page.locator('#qrGenerateBtn')).to_be_disabled()
+    for item_id, action in [('morning', 'log'), ('work', 'timer'), ('health', 'shortcut')]:
+        page.locator('#qrMenuItem').select_option(item_id)
+        expect(page.locator('#qrMenuGroup').get_by_label('Menu Item ID', exact=True)).to_have_value(item_id)
+        expect(page.locator('#qrItemId')).not_to_be_editable()
+        expect(page.locator('#qrLaunchUrl')).to_have_value('')
+        expect(page.locator('#qrDownloadBtn')).to_be_disabled()
+        if action == 'timer':
+            expect(page.locator('#qrTimerCommand')).to_have_value('toggle')
+            page.locator('#qrTimerCommand').select_option('stop')
+        else:
+            expect(page.locator('#qrTimerCommand')).to_be_hidden()
+        page.locator('#qrGenerateBtn').click()
+        url = page.locator('#qrLaunchUrl').input_value()
+        query = parse_qs(urlsplit(url).query)
+        assert query['name'] == ['OpenHabits'] and query['input'] == ['text']
+        payload = {'action': action, 'id': item_id}
+        if action == 'timer':
+            payload['command'] = 'stop'
+        assert json.loads(query['text'][0]) == payload
+        expect(page.locator('#qrPreview canvas')).to_have_count(1)
+    expect(page.locator('#advancedTools')).to_have_js_property('open', False)
+    load(exported)
+    expect(page.locator('#qrMenuItem')).to_have_value('')
+    expect(page.locator('#qrPreview canvas')).to_have_count(0)
+    page.locator('#qrLaunchMode').select_option('dedicated')
     expect(page.locator('#qrMetricText')).to_be_hidden()
     page.locator('#qrShortcutName').fill('Log Water')
     page.locator('#qrGenerateBtn').click()
@@ -466,6 +516,8 @@ def check_folders_and_qr(page):
     page.locator('#qrGenerateBtn').click()
     expect(page.locator('#qrStatus')).to_contain_text('fixed value')
     expect(page.locator('#qrDownloadBtn')).to_be_disabled()
+    expect(page.locator('#advancedTools')).to_have_js_property('open', False)
+    page.locator('#advancedTools > summary').click()
     page.get_by_label('Find configured metrics', exact=True).fill('water')
     page.locator('#shortcutMetricOptions input[type="checkbox"]').check()
     expect(page.locator('.metric-input-hint')).to_contain_text('Drinking Water')

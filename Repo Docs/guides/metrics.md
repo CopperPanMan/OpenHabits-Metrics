@@ -26,8 +26,10 @@ The IDs in these examples must exist in your configuration. The **Done / not don
 
 ## Make its logger
 
+If you use the optional [OpenHabits menu](logger.md), new metrics appear after you apply and sync. Use the following steps for a dedicated one-tap shortcut.
+
 1. Duplicate your installed **Metric(s) Logger Template** and rename it.
-2. Open the metric in the editor and choose **Set up logging for this metric** to select it and generate its text. Choose **Copy metric text**. You can also select several metrics in **Shortcut-ready metric text** and generate their text together.
+2. Open the metric in the editor and choose **Advanced → Generate shortcut text**. Choose **Copy metric text**. To combine several metrics, open **5. Advanced → Shortcut-ready metric text**, select the metrics and choose **Generate metric text**.
 3. Paste it into the logger's **Text** action. The generator uses the configured type: completion sends `1`, timestamps need no value, and numbers, text, and durations receive a placeholder named for their metric, such as `<mood_provided_input>`. Confirm **Run Shortcut** calls **Insights**.
 4. Run it, then check the matching Sheet cell.
 
@@ -43,7 +45,7 @@ To log several metrics at once, select them together in the generator, or use:
 [["flossed",1],["mood",8],["daily_note","A good day"]]
 ```
 
-You can select several value-bearing metrics together. Replace each named placeholder with its matching input variable. **Launch Insights with metric input** QR codes support completions, timestamps, and fixed values pasted from the generator. Use **Launch your shortcut by name** when the logger needs to collect a value at runtime.
+You can select several value-bearing metrics together. Replace each named placeholder with its matching input variable. **Launch Insights with metric input** QR codes support completions, timestamps, and fixed values pasted from the generator. To collect values when scanned, choose **OpenHabits menu item** for a configured prompt or **Launch your shortcut by name** for a separate logger.
 
 ## Schedules and completion
 

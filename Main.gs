@@ -596,7 +596,7 @@ function handleApiRequestWithContext_(request) {
   }
 
   if (key === 'config_snapshot') {
-    return respondJson_(lockouts_handleConfigSnapshot_({
+    var snapshot = lockouts_handleConfigSnapshot_({
       data: request.dataRaw
     }, {
       now: currentTimeStamp,
@@ -605,7 +605,17 @@ function handleApiRequestWithContext_(request) {
       tz: Session.getScriptTimeZone(),
       clientTz: request.timezone,
       clientNow: request.clientNow
-    }));
+    });
+    // Optional menu metadata must never prevent a protection or alarm refresh.
+    if (typeof openHabitsLoggerSnapshot_ === 'function' && getAppConfig().loggerMenu) {
+      try {
+        var menu = openHabitsLoggerSnapshot_(getAppConfig());
+        if (menu) snapshot.loggerMenu = menu;
+      } catch (ignored) {
+        console.warn('Skipped invalid logger menu.');
+      }
+    }
+    return respondJson_(snapshot);
   }
 
   if (key === 'metric_state') {

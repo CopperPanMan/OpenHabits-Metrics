@@ -50,6 +50,10 @@ function openHabitsValidateConfig_(config) {
     }
   });
   errors = errors.concat(openHabitsValidateStorageIds_(config));
+  if (config.loggerMenu !== undefined && !errors.length) {
+    try { openHabitsLoggerSnapshot_(config); }
+    catch (error) { errors.push(error.message); }
+  }
   var blockIds = {};
   var blocks = ((config.lockouts || {}).blocks) || [];
   if (!Array.isArray(blocks)) {
@@ -395,4 +399,74 @@ function openHabitsRepairMetricRows() {
     var added = openHabitsApplyReconciliation_(config, preview.plan);
     return { ok: true, addedRows: added, retainedUnreferenced: preview.plan.retainedUnreferenced };
   } finally { lock.releaseLock(); }
+}
+
+// Validate the opt-in configuration and project only the fields the phone needs.
+// Missing menu = legacy config. Empty items = intentionally empty menu.
+function openHabitsLoggerSnapshot_(config) {
+  var menu = config.loggerMenu;
+  if (menu === undefined) return null;
+  if (!menu || menu.version !== 1 || !Array.isArray(menu.items) ||
+      (menu.completedLast !== undefined && typeof menu.completedLast !== 'boolean')) {
+    throw new Error('Logger Menu requires version 1, a list of items and an optional completedLast boolean.');
+  }
+
+  var metrics = config.metricSettings.map(function (m) {
+    var entry = { metricID: m.metricID, displayName: m.displayName, dataType: m.dataType, recordType: m.recordType || 'overwrite' };
+    if (m.dataType === 'number' && m.inputMode === 'completion') entry.inputMode = 'completion';
+    if (typeof m.loggerPrompt === 'string' && m.loggerPrompt.trim()) entry.prompt = m.loggerPrompt.trim();
+    return entry;
+  });
+  var byID = Object.create(null);
+  metrics.forEach(function (m) { byID[m.metricID] = m; });
+  var ids = Object.create(null);
+  var items = menu.items.map(function (item, index) {
+    function check(valid, message) {
+      if (!valid) throw new Error('Logger item ' + (index + 1) + ' — ' + message);
+    }
+    check(item && typeof item.id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(item.id) && !ids[item.id], 'Choose a unique ID using letters, digits, underscores or hyphens.');
+    ids[item.id] = true;
+    var result = { id: item.id, action: item.action };
+    if (item.name !== undefined) {
+      check(typeof item.name === 'string', 'Use a text label.');
+      if (item.name.trim()) result.name = item.name.trim();
+    }
+    function shortcut(name) {
+      check(typeof name === 'string' && name.trim() && name.trim().toLowerCase() !== 'openhabits', 'Choose an existing shortcut other than OpenHabits.');
+      return name.trim();
+    }
+    if (item.action === 'shortcut') {
+      result.shortcut = shortcut(item.shortcut);
+      if (item.input !== undefined) {
+        check(typeof item.input === 'string', 'Use text for the shortcut input.');
+        result.input = item.input;
+      }
+    } else if (item.action === 'timer') {
+      check(typeof item.metricID === 'string' && byID[item.metricID] && byID[item.metricID].dataType === 'duration', 'Choose a duration metric.');
+      result.metricID = item.metricID;
+      if (item.onStart) result.onStart = shortcut(item.onStart);
+      if (item.onStop) result.onStop = shortcut(item.onStop);
+    } else {
+      check(item.action === 'log' && Array.isArray(item.fields) && item.fields.length, 'Choose at least one metric to log.');
+      var seen = Object.create(null);
+      result.fields = item.fields.map(function (field) {
+        var id = field && field.metricID;
+        var m = byID[id];
+        check(typeof id === 'string' && m && !seen[id], 'Choose each configured metric only once.');
+        seen[id] = true;
+        var f = { metricID: id };
+        if (field.value !== undefined) {
+          var v = field.value;
+          check((m.dataType === 'number' && Number.isFinite(v) && (m.inputMode !== 'completion' || v === 1)) ||
+            (m.dataType === 'text' && typeof v === 'string' && v.trim()) ||
+            (m.dataType === 'duration' && typeof v === 'string' && /^-?\d{2,}:[0-5]\d:[0-5]\d$/.test(v)),
+            'Invalid fixed value for ' + id + '.');
+          f.value = v;
+        }
+        return f;
+      });
+    }
+    return result;
+  });
+  return { version: 1, completedLast: menu.completedLast === true, items: items, metrics: metrics };
 }

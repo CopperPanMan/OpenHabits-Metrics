@@ -59,6 +59,7 @@ function createFixture(options = {}) {
         }));
       };
       return { getValue: () => read('getValue')[0][0], getValues: () => read('getValues'),
+        getDisplayValue: () => String(read('getDisplayValue')[0][0]),
         setValue: value => write([[value]]), setValues: write };
     }
   };
