@@ -1,34 +1,30 @@
-# Quick launchers
+# QR codes, NFC and automations
 
-[Feature guides](../features.md)
-
-First [test a logger](metrics.md) manually. A launcher runs that same logging flow.
+Use **OpenHabits** once on an unlocked phone before setting up other launchers. After a configuration change, **Save and Apply** in the Sheet and choose **Sync OpenHabits** on the phone.
 
 ## QR codes
 
-Open **4. QR Code Generator** in the [Config Editor](https://copperpanman.github.io/OpenHabits-Metrics/). The default mode runs an OpenHabits menu item directly, including any prompts in a group.
+Open **QR Code Generator (Optional)** below **3. Finish and Copy** in the Config Editor.
 
-1. Load your configuration. If you haven't set up the menu, choose **Set up logger menu** and follow the [logger guide](logger.md). After editing the menu, use **Save and Apply** in the Sheet and **Sync OpenHabits** on your iPhone.
-2. Under **OpenHabits menu item**, select an item by name and check its read-only **Menu Item ID**. For a timer, choose **Toggle** to start or stop it with the same code, or choose **Start** or **Stop** for a dedicated code.
-3. Choose **Generate QR Code → Download PNG**. Scan the code with the Camera on an unlocked iPhone and verify the result before printing.
+1. Choose **Run an OpenHabits menu item**. Select the item by name, including any marked hidden. Timers offer **Toggle**, **Start** and **Stop**. Use **Launch a shortcut by name** to run another installed shortcut instead.
+2. For an item containing only timestamps, completions or fixed values, you can choose **Log directly without showing Scriptable**. This embeds the whole batch in the code and avoids opening the foreground Scriptable form. OpenHabits still uses its background Runtime. iOS may require unlocking or confirmation.
+3. For the test build, open **Launch details** and enter **OpenHabits Test**. Leave this blank for the release build.
+4. Choose **Generate QR Code**, then **Download PNG**. Test a scan on the intended phone before printing. A successful log affects the connected Sheet.
 
-The code uses the Menu Item ID and action type. You can rename or reorder an item and edit the metrics in a group without reprinting. Keep its ID and action type the same, and sync the phone after edits. If you renamed the OpenHabits shortcut on your phone, enter its installed name under **Launch details** before generating the code.
-
-### Other launch modes
-
-- **Launch your shortcut by name** runs any installed Apple Shortcut. Enter its exact name. The shortcut can ask for input or perform other actions.
-- **Launch Insights with metric input** sends one or more fixed values, completions or timestamps directly to Insights. Enter the installed name if you renamed Insights. Paste your metric text or generate it in **5. Advanced → Shortcut-ready metric text**, then choose **Use generated metric text**. Replace placeholders with fixed values. For a prompt at scan time, choose a menu item or a shortcut that asks for input.
-
-Existing named shortcuts and Insights codes still work. Codes are generated locally and contain the launch URL in plain text. Keep private values out of them. The generator leaves connection credentials on your phone.
+A normal code stores the menu item ID and type. It follows edits to the item after sync, including hiding, relabeling and reordering. Regenerate it if you change the ID, type or receiver. Direct codes contain the actual metric IDs and values, so regenerate them when the fields or values change. Anyone with the code can read its input. Keep credentials and private data out of printed codes.
 
 ## NFC tags
 
-In **Shortcuts → Automation**, add an **NFC** automation, scan/name your tag, and choose **Run Immediately** where available. To run a menu item, follow the [Shortcut input guide](build-your-own-shortcuts.md#qr-nfc-and-automations). For a dedicated logger, add **Run Shortcut** pointing to that shortcut. Scan the tag again and confirm the Sheet updates.
+An NFC tag is an automation trigger. Create a shortcut that supplies the input before assigning the automation.
+
+1. In **Advanced → Trigger a menu item from a custom shortcut**, select a menu item and copy its command.
+2. In Apple Shortcuts, create a shortcut and add **Text**. Paste the command. Add **Run Shortcut → OpenHabits** with the Text result as input. Name it for the activity.
+3. In **Automation**, add the NFC trigger, scan the tag, and have the automation run the shortcut from step 2.
 
 ## Home Screen, widgets, and Siri
 
-Use your logger Shortcut's **Add to Home Screen** option, add a Shortcuts widget and select it, or ask Siri to run it by name. These use the same logger and connection settings.
+Add **OpenHabits** for the full menu. Add the small shortcut from step 2 for a specific item. An item that asks for input still requires a person to answer.
 
 ## Other automations
 
-Choose the trigger in Shortcuts and run the desired logger. For an input-bearing logger, make sure the automation supplies the expected value or the logger asks for it. Run once with the phone unlocked to finish granting permissions before relying on unattended execution.
+Use the same pattern for a time, app or location trigger. For unattended logging, pass a [complete metric array](build-your-own-shortcuts.md) directly to OpenHabits. Keep prompts out of unattended workflows.

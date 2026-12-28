@@ -1,6 +1,6 @@
 # Toggle Timer Template
 
-Full replacement action readout, 2026-10-19, based on the audited shared template, with the recording acknowledgement fix. It includes initialization, native start/stop behavior, durable pending time, optional actions, and submission to Insights. Updating this file does not update the shared or installed Shortcut. Native start/stop and HTTP recording are retained. One `timer_ack` call to OpenHabits Runtime 1.2.2 validates the response and clears only confirmed pending time, avoiding a long native acknowledgement ladder. Install the matching Runtime and its Shortcuts bookmark before rebuilding this timer.
+Full replacement action readout, 2026-10-19, based on the audited shared template, with the recording acknowledgement fix. It includes initialization, native start/stop behavior, durable pending time, optional actions, and submission to OpenHabits. Updating this file does not update the shared or installed Shortcut. Native start/stop and HTTP recording are retained. One `timer_ack` call to OpenHabits Runtime 2.0.0 validates the response and clears only confirmed pending time, avoiding a long native acknowledgement ladder. Install the matching Runtime and its Shortcuts bookmark before rebuilding this timer.
 
 Arrows name magic variables; Set Variable lines are real actions. Use Number values for state flags and pending seconds. File paths below are relative to the Shortcuts folder. Save File always has Ask Where to Save Off and Overwrite On. Bind every Set Dictionary Value to the preceding updated Dictionary; do not repeatedly bind to the original file.
 
@@ -168,7 +168,7 @@ OTHERWISE
         -> Seconds
     TEXT: [["[MetricID]","[Hours]:[Minutes]:[Seconds]"]]
         -> MetricWithDuration
-    RUN SHORTCUT: Insights
+    RUN SHORTCUT: OpenHabits
         Input: MetricWithDuration
         -> RecordResponse
     TEXT: timer_ack
@@ -197,7 +197,7 @@ STOP THIS SHORTCUT
 
 The main running branch uses **All**, not **Any**. Set that condition's Shortcut Input variable type to **Text** so the `is not start_overwrite` comparison is available. When this input is received, the existing Otherwise branch replaces the start timestamp and preserves pending seconds. For an older timer such as **Screen Time Timer** that tests `startTime` directly, keep its existing running-state checks and add `Shortcut Input is not start_overwrite` to the same **All** condition.
 
-The runtime performs acknowledgement and the state update in one call. A response containing the word `metricsByID` is insufficient acknowledgement. Only a successful response with this metric's `written` or `late_overwritten` entry and no entry errors clears the submitted amount. Re-read state before clearing it, preserving other metrics and any newly accumulated pending seconds. Fractional seconds that were not submitted remain pending. The acknowledgement fix requires the updated Insights readout to return the first recording response.
+The runtime performs acknowledgement and the state update in one call. A response containing the word `metricsByID` is insufficient acknowledgement. Only a successful response with this metric's `written` or `late_overwritten` entry and no entry errors clears the submitted amount. Re-read state before clearing it, preserving other metrics and any newly accumulated pending seconds. Fractional seconds that were not submitted remain pending. The acknowledgement fix requires the updated OpenHabits readout to return the first recording response.
 
 ## Screen-time helper readouts
 

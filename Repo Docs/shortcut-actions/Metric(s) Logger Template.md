@@ -1,6 +1,6 @@
 # Metric(s) Logger Template
 
-Full action readout, 2026-10-19, for the shared template and setup demo. The native logger flow is unchanged. These instructions do not modify installed or signed Shortcut exports. The historical source transcription is retained separately.
+An optional dedicated logger for a Home Screen button. Older iCloud copies must be retargeted to OpenHabits.
 
 ```text
 VIBRATE DEVICE
@@ -13,7 +13,7 @@ COMMENT:
     Numbers require an explicit value. Text/duration values use JSON quotes.
     Add Ask for Input when you want a value entered each time, and use its
     magic variable. See the logger guide for escaping free-form text.
-RUN SHORTCUT: Insights
+RUN SHORTCUT: OpenHabits
     Input: MetricText
 ```
 

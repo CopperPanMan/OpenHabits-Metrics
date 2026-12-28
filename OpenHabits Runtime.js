@@ -2,7 +2,7 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: blue; icon-glyph: code;
 
-const RUNTIME_VERSION = "1.2.2";
+const RUNTIME_VERSION = "2.0.0";
 
 // Clock alarms are scheduled to whole minutes. Advance both the calendar
 // event end and local access expiry so an alarm cannot precede local expiry.
@@ -403,7 +403,7 @@ function prepareCache(s, now, input) {
   ) {
     throw new Error(
       "OpenHabits settings missing or invalid. " +
-      "Please run Insights and follow setup."
+      "Open OpenHabits and check Settings."
     );
   }
 
@@ -668,6 +668,8 @@ async function managedEvaluatorInput(result, title, s, now, readEvents) {
 // Preserve the synchronous command helpers for existing consumers. The actual
 // Scriptable entry point adds versioned calendar policy to evaluation results.
 async function dispatchManaged(raw, s, now, readEvents = readPresetEvents) {
+  if (typeof raw === "string" && raw.trim().startsWith("{")) raw = JSON.parse(raw);
+  if (raw && typeof raw === "object" && !Array.isArray(raw) && raw.op) return openHabitsRequest(raw, s, now);
   const list = Array.isArray(raw) ? raw : [raw];
   const command = typeof list[0] === "string" ? list[0].trim() : "";
   if (command === "evaluator_input") {
@@ -683,6 +685,197 @@ async function dispatchManaged(raw, s, now, readEvents = readPresetEvents) {
   }
   return result;
 }
+
+// The native shortcut builds these envelopes. External Shortcut Input is only
+// parsed inside begin(). It cannot choose an endpoint or resume a request.
+const LOGGER_SCRIPT = "OpenHabits Logger";
+
+function done(result, notification = "") {
+  return {route:"done", result, notification, needsSnapshot:false,
+    runCalendarCleanup:false, updateNotion:false, vibrate:false};
+}
+
+function problem(message) {
+  return done({ok:false, cacheOK:0, updatedState:"", metricsByID:[], errors:[message]}, message);
+}
+
+function connection(s, candidate) {
+  const settings = candidate || s.read("settings.json");
+  if (!settings || typeof settings.webAppId !== "string" ||
+      !/^[A-Za-z0-9_-]+$/.test(settings.webAppId) ||
+      typeof settings.openHabitsSecret !== "string" || !settings.openHabitsSecret.trim()) {
+    throw new Error("Open OpenHabits and check Settings.");
+  }
+  return {url:"https://script.google.com/macros/s/" + settings.webAppId + "/exec",
+    secret:settings.openHabitsSecret};
+}
+
+function snapshotPlan(state, prepared, extra = {}) {
+  if (!prepared.url) return state;
+  return {...state, needsSnapshot:true, url:prepared.url,
+    snapshotBody:JSON.stringify({key:"config_snapshot", secret:prepared.secret, clientNow:prepared.clientNow}),
+    context:JSON.stringify({state, ...extra})};
+}
+
+function requestSync(s, now, {background = false, candidate} = {}) {
+  // A different connection must be validated against the new Sheet, even
+  // when the previous connection has a fresh snapshot.
+  const source = candidate ? {read:k => k === "settings.json" ? candidate : null} : s;
+  const prepared = prepareCache(source, now, "fetch_new_cache");
+  const plan = done({cacheOK:prepared.cacheOK, updatedState:prepared.updatedState || ""},
+    prepared.notification || (!prepared.url && !background ? "No new snapshot. Wait 15 seconds and sync again." : ""));
+  plan.route = "sync";
+  return snapshotPlan(plan, prepared, {background, candidate});
+}
+
+function finishSnapshot(s, req) {
+  const {state, background, candidate} = object(req.context, "Sync context");
+  const record = state.route !== "sync";
+  let status;
+  try {
+    const snapshot = validateCache(req.response);
+    if (!snapshot.generatedAtISO) throw new Error("Missing snapshot date.");
+    const synced = snapshot;
+    if (candidate) {
+      // Verify the candidate before replacing either local file.
+      const previous = s.read("settings.json");
+      s.write("settings.json", {...previous, ...candidate});
+      try { s.write("lockoutCache.json", synced); }
+      catch (error) { s.write("settings.json", previous || {}); throw error; }
+    } else {
+      commitCache(s, synced);
+    }
+    const count = synced.loggerMenu?.items?.length;
+    status = {cacheOK:1, updatedState:"", refreshed:true};
+    if (!record && !background) {
+      state.notification = [state.notification, candidate ? "Settings updated." : "",
+        count == null ? "Synced. Enable Logger Menu in the editor to add items." :
+          "Synced " + count + " menu items."].filter(Boolean).join("\n");
+    }
+  } catch (_) {
+    status = {cacheOK:0, updatedState:"", refreshed:false};
+    state.notification = [state.notification, "Sync failed. Check your connection and settings."].filter(Boolean).join("\n");
+  }
+  // A failed secondary fetch cannot invalidate an acknowledged recording.
+  if (!record) state.result = status;
+  state.needsSnapshot = false;
+  return state;
+}
+
+function beginRequest(raw, s, now) {
+  const input = typeof raw === "string" ? raw.trim() : raw;
+  if (input === "fetch_new_cache") return requestSync(s, now, {background:true});
+  const empty = input == null || input === "";
+  const cmd = empty ? null : typeof input === "string" ? JSON.parse(input) : input;
+  if (!empty && (!cmd || typeof cmd !== "object")) throw new Error("Invalid input.");
+  if (cmd?.action === "sync" && Object.keys(cmd).length === 1) return requestSync(s, now);
+  if (Array.isArray(cmd) || cmd?.action === "submit") {
+    const entries = Array.isArray(cmd) ? cmd : cmd.entries;
+    if (!Array.isArray(entries) || !entries.length || entries.some(e =>
+      !Array.isArray(e) || e.length < 1 || e.length > 2 ||
+      typeof e[0] !== "string" || !e[0].trim() ||
+      (e.length === 2 && typeof e[1] !== "string" && !Number.isFinite(e[1]))) ||
+      new Set(entries.map(e=>e[0])).size !== entries.length) {
+      throw new Error("Invalid metric batch.");
+    }
+    const {url,secret} = connection(s);
+    return {...done({}),route:"record", url, vibrate:cmd.action === "submit" && cmd.vibrate === true,
+      recordBody:JSON.stringify({key:"record_metric_iOS",secret,data:entries}),
+      context:JSON.stringify({entries, url})};
+  }
+  if (cmd && (!["log","timer","shortcut"].includes(cmd.action) || typeof cmd.id !== "string" ||
+      !cmd.id.trim() || Object.keys(cmd).length !== (cmd.action === "timer" ? 3 : 2) ||
+      (cmd.action === "timer" && !["start","stop","toggle","start_overwrite"].includes(cmd.command)))) {
+    throw new Error("Unknown menu command.");
+  }
+  return {...done({}),route:"menu", menuURL:"scriptable:///run/" + encodeURIComponent(LOGGER_SCRIPT) +
+    "?request=" + encodeURIComponent("v1:" + (cmd ? JSON.stringify(cmd) : "")) + "&tap=1"};
+}
+
+function feedback(reply) {
+  const lines = Array.isArray(reply.errors) ? reply.errors.slice() : [];
+  for (const entry of reply.metricsByID) {
+    if (entry?.status === "error" || entry?.errors?.length) {
+      lines.push(...(Array.isArray(entry.errors) && entry.errors.length ? entry.errors :
+        [(entry.metricID || "Metric") + " could not be recorded."]));
+    }
+  }
+  if (Array.isArray(reply.messages) && reply.messages.length) {
+    let text = reply.messages.join("\n");
+    const delta = Number(reply.pointsDelta) || 0, total = Number(reply.todayPoints) || 0;
+    const round = n => Math.round(n * 10) / 10;
+    if (delta > 0 || total > 0) text += " (" + (delta >= 0 ? "+" : "") + round(delta) + "pts = " + round(total) + ")";
+    lines.push(text);
+  }
+  return [...new Set(lines)].join("\n");
+}
+
+function finishRecording(s, now, req) {
+  const {entries, url} = object(req.context, "Recording context");
+  let reply;
+  try {
+    reply = object(req.response, "Recording response");
+    if (typeof reply.ok !== "boolean" || !Array.isArray(reply.metricsByID)) throw new Error();
+  } catch (_) {
+    return problem("Recording unconfirmed. Check the Sheet before retrying.");
+  }
+  const plan = done(reply, feedback(reply));
+  if (!reply.ok) {
+    plan.notification ||= "Recording failed. Check the Sheet.";
+    return plan;
+  }
+  const accepted = new Set();
+  for (const [id] of entries) {
+    const rows = reply.metricsByID.filter(m => m && m.metricID === id);
+    const r = rows[0];
+    if (rows.length === 1 && ["written","kept_first","late_overwritten"].includes(r.status) &&
+        r.found !== false && (r.errors == null || (Array.isArray(r.errors) && !r.errors.length))) accepted.add(id);
+  }
+  if (accepted.size !== entries.length) {
+    plan.notification = [plan.notification, "Check the Sheet. Do not repeat confirmed entries."].filter(Boolean).join("\n");
+  }
+  if (!accepted.size) return plan;
+  plan.runCalendarCleanup = true;
+  plan.recordResponse = reply;
+  try {
+    const active = connection(s);
+    if (active.url !== url) throw new Error("Connection changed");
+    if (reply.metricsByID.some(r => r && accepted.has(r.metricID) && r.writeToNotion === true)) {
+      plan.updateNotion = true;
+      plan.url = url;
+      plan.notionBody = JSON.stringify({key:"update_metric_notion",secret:active.secret,
+        data:entries.filter(([id]) => accepted.has(id))});
+    }
+    const prepared = prepareCache(s, now, {...reply,metricsByID:reply.metricsByID.filter(r=>r && accepted.has(r.metricID))});
+    if (prepared.notification) plan.notification = [plan.notification,prepared.notification].filter(Boolean).join("\n");
+    return snapshotPlan(plan, prepared);
+  } catch (_) {
+    plan.notification = [plan.notification,"Local update incomplete. Sync OpenHabits."].filter(Boolean).join("\n");
+    return plan;
+  }
+}
+
+function openHabitsRequest(request, s, now) {
+  try {
+    switch (request.op) {
+      case "begin": return beginRequest(request.input, s, now);
+      case "configure": {
+        const webAppId = String(request.webAppId || "").trim();
+        const previous = s.read("settings.json");
+        const secret = request.secret || (webAppId === previous?.webAppId ? previous.openHabitsSecret : "");
+        const candidate = {webAppId, openHabitsSecret:secret};
+        connection(s, candidate);
+        return requestSync(s, now, {candidate});
+      }
+      case "record_response": return finishRecording(s, now, request);
+      case "snapshot_response": return finishSnapshot(s, request);
+      default: return problem("Unknown OpenHabits operation.");
+    }
+  } catch (_) {
+    return problem("Check your OpenHabits input, settings and Shortcuts bookmark.");
+  }
+}
+
 
 async function main() {
   let result;

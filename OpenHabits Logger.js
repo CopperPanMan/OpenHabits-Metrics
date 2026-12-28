@@ -2,8 +2,9 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: teal; icon-glyph: tasks;
 
-// Optional foreground client. Existing shortcuts and Runtime never import this file.
-// Only Insights and Update Lockout Cache talk to the deployment.
+// Foreground menu client. Runtime invokes it only for interactive work.
+// Only the native shortcut performs network requests.
+const LAUNCHER = 'OpenHabits';
 const TIMER_FILE = 'loggerTimers.json';
 const PREVIEW_FILE = 'OpenHabits Logger Preview.json';
 const RECORDED = 'Recorded';
@@ -75,7 +76,7 @@ function buildModel(cache, preview, timers, now) {
       check(m && !used.has(m.metricID), 'Unknown or repeated metric in ' + item.id + '.');
       used.add(m.metricID);
       if (m.dataType !== 'timestamp' && m.inputMode !== 'completion' && field.value === undefined) {
-        prompts.push({id: m.metricID, name: m.prompt || m.displayName || m.metricID, type: m.dataType});
+        prompts.push({id: m.metricID, name: field.prompt?.trim() || m.prompt || m.displayName || m.metricID, type: m.dataType});
       }
     }
     const status = cache?.reminderState?.byID?.[key];
@@ -84,12 +85,13 @@ function buildModel(cache, preview, timers, now) {
     const running = timer && !!timers[key]?.started;
     const pending = timer ? timers[key]?.pendingSeconds || 0 : 0;
     const name = item.name?.trim() || primary?.displayName || item.shortcut || item.id;
-    result.items.push({item, name, prompts, complete, running, pending, unconfirmed: timer ? timers[key]?.unconfirmed || 0 : 0});
+    const move = complete && (item.completedLast ?? menu.completedLast ?? false);
+    result.items.push({item, name, prompts, complete, move, running, pending, unconfirmed: timer ? timers[key]?.unconfirmed || 0 : 0});
   }
   result.ready = true;
-  result.completedLast = menu.completedLast === true;
+  result.completedLast = result.items.some(row => row.move);
   if (result.completedLast) {
-    result.items = result.items.filter(row => !row.complete).concat(result.items.filter(row => row.complete));
+    result.items = result.items.filter(row => !row.move).concat(result.items.filter(row => row.move));
   }
   return result;
 }
@@ -134,7 +136,7 @@ function failures(entries, response, timer = false) {
   return entries.flatMap(([id]) => {
     const matches = results.filter(r => r && r.metricID === id);
     const row = matches.length === 1 ? matches[0] : null;
-    const accepted = row && (row.status === 'written' || (!timer && row.status === 'kept_first'));
+    const accepted = row && (row.status === 'written' || row.status === 'late_overwritten' || (!timer && row.status === 'kept_first'));
     if (response?.ok === true && accepted && row.found !== false &&
         (row.errors === undefined || (Array.isArray(row.errors) && !row.errors.length))) return [];
     const reason = Array.isArray(row?.errors) && row.errors.length ? row.errors.join(', ') :
@@ -185,21 +187,20 @@ function clearSeconds(store, id, submitted) {
 }
 
 function installedName(name) {
-  check(typeof name === 'string' && name.trim() && name.trim().toLowerCase() !== 'openhabits', 'Invalid or recursive shortcut name.');
+  check(typeof name === 'string' && name.trim() && !['openhabits', LAUNCHER.toLowerCase()].includes(name.trim().toLowerCase()), 'Invalid or recursive shortcut name.');
   return name.trim();
 }
 
 async function submit(entries, env, {timed = false, menu = false} = {}) {
-  // OpenHabits Tap forwards this batch to Insights. A missing callback can
-  // mean the write already happened, so never try the other shortcut.
-  const target = menu && env.tap ? 'OpenHabits Tap' : 'Insights';
+  // A missing callback can mean the write already happened. Never resubmit.
+  const payload = menu && env.tap ? {action:'submit', entries, vibrate:true} : entries;
   let response;
   try {
-    const result = await env.run(target, JSON.stringify(entries));
+    const result = await env.run(LAUNCHER, JSON.stringify(payload));
     if (result == null) throw new Error('Missing shortcut result');
     response = typeof result === 'string' ? JSON.parse(result) : result;
   } catch (_) {
-    throw new Error('No confirmation from ' + target + '. Check the Sheet before retrying.' + (timed ? ' Time retained.' : ''));
+    throw new Error('No confirmation from ' + LAUNCHER + '. Check the Sheet before retrying.' + (timed ? ' Time retained.' : ''));
   }
   const failed = failures(entries, response, timed);
   check(!failed.length, 'Check the Sheet for ' + failed.join(', ') + '. Do not repeat confirmed entries.' + (timed ? ' Time retained.' : ''));
@@ -255,13 +256,13 @@ async function dispatch(raw, env) {
   let command = parseInput(raw);
   if (!command && !env.store.configured()) command = {action: 'settings'};
   if (command?.action === 'settings') {
-    await env.run('Insights');
+    await env.run(LAUNCHER, JSON.stringify({action:'settings'}));
     return 'Settings closed.';
   }
   if (command?.action === 'sync') {
     let before;
     try { before = env.store.read('lockoutCache.json')?.generatedAtISO; } catch (_) {}
-    await env.run('Update Lockout Cache');
+    await env.run(LAUNCHER, 'fetch_new_cache');
     if (env.store.prepare) await env.store.prepare();
     const after = env.store.read('lockoutCache.json');
     check(after?.ok === true && after.generatedAtISO && after.generatedAtISO !== before,
@@ -288,10 +289,11 @@ async function dispatch(raw, env) {
   check(!command || direct, 'Unknown item or wrong action. Check the menu ID and sync.');
   let row = direct, answers;
   if (!command || direct.prompts.length) {
-    const result = await env.choose(model, direct);
+    const visible = direct ? model : {...model, items:model.items.filter(row => !row.item.hidden)};
+    const result = await env.choose(visible, direct);
     if (!result) return null;
     if (!direct && ['settings', 'sync'].includes(result.action)) return dispatch({action: result.action}, env);
-    row = direct || model.items.find(r => r.item.id === result.id);
+    row = direct || visible.items.find(r => r.item.id === result.id);
     check(row && row.item.id === result.id, 'Invalid menu selection.');
     if (row.item.action === 'timer' && result.review) return reviewTime(row, result.review, result.seconds, env);
     answers = result.answers;
@@ -386,14 +388,14 @@ function showPage(model) {
   }
   function menu() {
     root.replaceChildren(el('div', new Date().toLocaleDateString(undefined, {weekday: 'long', month: 'short', day: 'numeric'}), 'date'), el('h1', 'OpenHabits'));
-    if (model.preview) root.append(el('p', 'Preview 4 · Tap helper ' + (model.tap ? 'on' : 'off') + ' · Logs go to your live Sheet.'));
-    if (!model.ready) root.append(el('p', model.problem || 'Choose Sync OpenHabits to load your menu. Check Insights settings if you are new here.'));
+    if (model.preview) root.append(el('p', 'Preview menu · Logs go to your live Sheet.'));
+    if (!model.ready) root.append(el('p', model.problem || 'Choose Sync OpenHabits to load your menu. Check OpenHabits settings if you are new here.'));
     else if (!model.fresh) root.append(el('p', 'Status out of date. Choose Sync OpenHabits to refresh completion.'));
     else if (!model.items.length) root.append(el('p', 'No menu items yet. Add one in the editor, then choose Sync OpenHabits.'));
     const list = el('div', undefined, 'list');
     let section = false;
     for (const row of model.items) {
-      if (model.completedLast && row.complete && !section) {
+      if (model.completedLast && row.move && !section) {
         list.append(el('h2', 'Completed'));
         section = true;
       }
@@ -497,7 +499,7 @@ async function launch(raw, tap) {
     now: () => new Date(), run: runShortcut, tap,
     async choose(model, direct) {
       const items = (direct ? [direct] : model.items).map(row => ({
-        id: row.item.id, action: row.item.action, name: row.name, prompts: row.prompts,
+        id: row.item.id, action: row.item.action, name: row.name, prompts: row.prompts, move: row.move,
         complete: row.complete, running: row.running, pending: row.pending, pendingLabel: duration(row.pending || 0),
         previousLabel: row.unconfirmed ? duration(row.unconfirmed) : null
       }));

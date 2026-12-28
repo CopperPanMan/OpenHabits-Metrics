@@ -28,9 +28,9 @@ The database ID is the 32-character identifier in the database URL, rather than 
 1. Enable **Write to Notion** under **Metrics → Metric Settings → Optional Notion Integration Settings** in the Config Editor.
 2. Confirm the configured property names match the table above. An existing config may use `State` instead of `Status`; either works when the configuration and database agree.
 3. Enable **Write To Notion** for each metric you want synced. Keep only the sync fields whose properties you've created.
-4. **Save and Apply**, then log that metric through **Insights**. Check its Notion page for `Complete` and any configured derived values.
+4. **Save and Apply**, then log that metric through **OpenHabits**. Check its Notion page for `Complete` and any configured derived values.
 
-This flow updates completion and derived fields, not arbitrary copies of every raw metric value. Insights calls `update_metric_notion` after recording; a custom logger needs to make that call itself. Recording in Sheets can succeed even if the subsequent Notion update fails.
+This flow updates completion and derived fields, not arbitrary copies of every raw metric value. OpenHabits calls `update_metric_notion` after recording; a custom logger needs to make that call itself. Recording in Sheets can succeed even if the subsequent Notion update fails.
 
 ## Notion → Sheets
 

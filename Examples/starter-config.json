@@ -111,6 +111,21 @@
     "negPerformanceFreq": 0.25,
     "averageSpan": 7
   },
+  "loggerMenu": {
+    "version": 1,
+    "items": [
+      {
+        "id": "water",
+        "name": "Log a glass of water",
+        "action": "log",
+        "fields": [
+          { "metricID": "glass_of_water", "value": 1 },
+          { "metricID": "last_drank" }
+        ]
+      },
+      { "id": "work", "action": "timer", "metricID": "time_working" }
+    ]
+  },
   "metricSettings": [
     {
       "metricID": "glass_of_water",

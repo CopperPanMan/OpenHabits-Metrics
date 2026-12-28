@@ -24,7 +24,7 @@ A metric can be:
 - a timestamp
 - a duration
 
-On your phone, you log these metrics using the provided **Metric(s) Logger Template** Apple Shortcut. A single Shortcut can log one metric or many at once, and can be run directly, triggered by an NFC tag or QR code, or launched automatically via iOS automations.
+On your iPhone, the **OpenHabits** Apple shortcut opens a [configurable menu](Repo%20Docs/guides/logger.md) for one-tap entries, grouped check-ins and timers. It also accepts [input from other shortcuts](Repo%20Docs/guides/build-your-own-shortcuts.md), so you can log from a QR code, an NFC automation or your own Home Screen shortcuts.
 
 Selected metrics can also sync with Notion. Complete one in Notion and OpenHabits can record it in Sheets; log it via iPhone and the corresponding Notion item can update too.
 
@@ -41,12 +41,12 @@ For example, you could create metrics for `Exercise`, `Weight`, `Focused Work`, 
 
 ## What Am I Installing?
 
-OpenHabits Metrics is not an app. Instead, it is a system built from Google Sheets, Google Apps Script, Apple Shortcuts, and a few optional integrations.
+OpenHabits Metrics combines Google Sheets, Google Apps Script, Apple Shortcuts and Scriptable. Calendar Alarms, Notion and app protection are optional.
 
 - **Google Sheets** stores your metrics, history, configuration, and any dashboards or charts you choose to build.
 - **Google Apps Script** is attached to your Sheet and handles the underlying logging, calculations, integrations, and focus rules in the background.
 - **Apple Shortcuts** provide the main iPhone interface.
-- **Scriptable** handles the more complex local logic used by iOS focus protection.
+- **Scriptable** is required on iPhone. It runs the menu, prepares requests and manages local state.
 - **A Chrome extension** optionally applies the same focus rules to websites on your computer.
 - **Notion** is optional and can sync selected tasks and metrics with OpenHabits.
 
@@ -58,7 +58,7 @@ Once setup is complete, day-to-day use is simple. You can launch a small control
 
 - **Easily track what matters and get insights**
 
-  Track tasks and behaviors, numbers, ratings, timestamps, and even hours worked or other durations using the timer template. Metrics can be logged from Apple Shortcuts, QR codes, NFC tags, Siri, Notion, automations, or other clients. Because all of your data lives in a Google Sheet, you can even use an LLM to find trends and correlations across what you track. When you log a metric from your iPhone, OpenHabits can also return a performance insight comparing the new value with yesterday, previous periods, or recent averages.
+  Track tasks and behaviors, numbers, ratings, timestamps, and even hours worked or other durations using a timer. Metrics can be logged from Apple Shortcuts, QR codes, NFC tags, Siri, Notion, automations, or other clients. Because all of your data lives in a Google Sheet, you can even use an LLM to find trends and correlations across what you track. When you log a metric from your iPhone, OpenHabits can also return a performance insight comparing the new value with yesterday, previous periods, or recent averages.
 - **Chart your progress and motivate behavior**
 
   Your data lives in a normal Google Sheet, so you can chart it, summarize it with formulas, conditionally format it, or create custom dashboards for anything you track. Log a task, watch a chart satisfyingly update in real time, and then see how it compares to other metrics over time.

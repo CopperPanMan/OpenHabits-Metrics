@@ -79,7 +79,7 @@ test('QR starts in menu mode, requires a choice and uses the Menu Item ID indepe
   assert.equal(e.qrGenerateBtn.disabled, true);
   assert.deepEqual(e.qrMenuItem.children.slice(1, 4).map(o => o.textContent), ['Check in · night', 'Focus', 'Check in · weight']);
   select(e.qrMenuItem, 'night');
-  assert.equal(e.qrItemId.value, 'night');
+  assert.equal(e.qrItemId, undefined);
   assert.equal(e.qrTimerGroup.hidden, true);
   const automation = '{"action":"timer","id":"work","command":"stop"}';
   select(e.loggerCommand, automation);
@@ -145,7 +145,7 @@ test('removed, rekeyed and retyped items cannot silently redirect an existing co
     select(e.qrMenuItem, 'night');
     generateCommand(e);
     dispatch('openhabits:logger-changed', next);
-    assert.equal(e.qrItemId.value, '');
+    assert.equal(e.qrMenuItem.value, '');
     assert.equal(e.qrGenerateBtn.disabled, true);
     assert.equal(e.qrOpenLink.href, undefined);
     assert.equal(e.qrDownloadBtn.disabled, true);
@@ -156,7 +156,7 @@ test('menu tools, renamed receivers and direct launch modes retain their own inp
   const { elements: e } = loadGenerator(metrics, [{ id: 'sync', title: 'My log', action: 'log' }]);
   for (const action of ['sync', 'settings']) {
     select(e.qrMenuItem, ':' + action);
-    assert.equal(e.qrItemIdGroup.hidden, true);
+    assert.equal(e.qrDirectGroup.hidden, true);
     assert.deepEqual(generateCommand(e), { action });
   }
   select(e.qrMenuItem, 'sync');
@@ -168,11 +168,6 @@ test('menu tools, renamed receivers and direct launch modes retain their own inp
   e.qrShortcutName.value = 'Log Water';
   e.qrGenerateBtn.fire('click');
   assert.equal(e.qrLaunchUrl.value, 'shortcuts://run-shortcut?name=Log%20Water');
-  select(e.qrLaunchMode, 'insights');
-  assert.equal(e.qrShortcutName.value, 'Insights');
-  e.qrMetricText.value = '[["water",2]]';
-  e.qrGenerateBtn.fire('click');
-  assert.equal(new URL(e.qrLaunchUrl.value).searchParams.get('text'), e.qrMetricText.value);
   select(e.qrLaunchMode, 'logger');
   e.qrGenerateBtn.fire('click');
   assert.match(e.qrLaunchUrl.value, /name=My%20Menu&input=text/);
@@ -197,17 +192,28 @@ test('logging handoff replaces an earlier selection, clears search and focuses r
   assert.match(elements.shortcutMetricStatus.textContent, /Ready to paste/);
 });
 
-test('Insights QR reveals the advanced picker only when no metric text is ready', () => {
-  const { elements, dispatch } = loadGenerator(metrics);
-  elements.qrUseMetricText.fire('click');
-  assert.equal(elements.advancedTools.open, true);
-  assert.equal(elements.shortcutMetricSearch.focused, true);
-  assert.match(elements.shortcutMetricStatus.textContent, /Select at least one metric/);
-  dispatch('openhabits:setup-logging', 'flossed');
-  elements.advancedTools.open = false;
-  elements.qrUseMetricText.fire('click');
-  assert.equal(elements.qrMetricText.value, '[["flossed",1]]');
-  assert.equal(elements.advancedTools.open, false);
+test('hidden menu items keep working and direct QR embeds only fully determined entries', () => {
+  const editor = loadEditor();
+  editor.setState({metricSettings:metrics, loggerMenu:{version:1,items:[
+    {id:'morning', action:'log', hidden:true, fields:[{metricID:'started'}, {metricID:'flossed'}, {metricID:'water',value:0}]},
+    {id:'ask', action:'log', fields:[{metricID:'water',prompt:'How much?'}]}
+  ]}});
+  const {elements:e, dispatch} = loadGenerator(metrics, editor.loggerMenuSummary());
+  assert.match(e.qrMenuItem.children[1].textContent, /hidden/);
+  select(e.qrMenuItem, 'morning');
+  assert.equal(e.qrDirectGroup.hidden, false);
+  assert.deepEqual(generateCommand(e), {action:'log',id:'morning'});
+  e.qrDirect.checked = true;
+  e.qrDirect.fire('change');
+  assert.equal(e.qrLaunchUrl.value,'');
+  assert.deepEqual(generateCommand(e), [['started'],['flossed',1],['water',0]]);
+  editor.getState().loggerMenu.items[0].fields[2].value = 3;
+  dispatch('openhabits:logger-changed',editor.loggerMenuSummary());
+  assert.equal(e.qrLaunchUrl.value,'');
+  assert.equal(e.qrDirect.checked,false);
+  select(e.qrMenuItem,'ask');
+  assert.equal(e.qrDirectGroup.hidden, true);
+  assert.deepEqual(generateCommand(e),{action:'log',id:'ask'});
 });
 
 test('logging handoff uses current metric types and clears stale output for removed metrics', () => {

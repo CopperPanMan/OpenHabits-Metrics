@@ -8,26 +8,15 @@ Start with one app and the day-plan example below. After it works, expand the ap
 
 ## Install and connect
 
-Finish [Metrics setup and the two demos](../setup.md). Install **Locked**, **Allowed**, and **Update Lockout Cache** from the [shortcut toggles](../setup.md#3-install-the-iphone-shortcuts), and complete the Scriptable steps under **Connect Insights**. Keep the shared shortcuts' names so their referring actions work.
-
-Open each shortcut in the Shortcuts editor and read its **Comment blocks** for instructions and optional setup actions.
-
-<details>
-<summary>Manual script installation for an older Insights shortcut</summary>
-
-In Scriptable, create scripts named **OpenHabits Runtime** and **lockouts** by pasting [OpenHabits Runtime.js](../../OpenHabits%20Runtime.js) and [lockouts.js](../../lockouts.js). Create a **Shortcuts** bookmark pointing to **iCloud Drive/Shortcuts**, then run **Update Lockout Cache** without input.
-
-The publication [Insights readout](../shortcut-actions/Insights.md) installs these scripts when Update Lockout Cache is present. A repository readout does not update a shortcut already installed on your phone.
-
-</details>
+Complete [setup](../setup.md). Install [Locked and Allowed](../setup.md#3-install-the-iphone-shortcuts). In Locked, change the **Run Shortcut** target **Update Lockout Cache** to **OpenHabits**. Keep its `fetch_new_cache` input. Run **OpenHabits** and choose **Sync OpenHabits**. Confirm the Runtime and lockouts scripts are present before enabling automations.
 
 ## 1. Require a day plan before social apps
 
 1. In the Config Editor, add a **Timestamp** metric called **Day Plan**, with ID `day_plan`, keeping the first recording of the day. Apply the configuration to the Sheet.
-2. Duplicate **Metric(s) Logger Template**, name it **Log Day Plan**, and replace its entire Text action with `[["day_plan"]]`. Confirm it calls Insights. Run this logger when you have finished planning; leave it unlogged for the first protection test.
+2. Create **Log Day Plan** with **Text** containing `[["day_plan"]]` and **Run Shortcut → OpenHabits** with that text as input. Leave it unlogged for the first protection test.
 3. Add a block using **Require completed metrics**, selecting `day_plan`. For this first test, use a full-day window (`00:00`–`00:00`), create a preset named `everyday` and assign it to the block, and set the message to “Plan your day, then run Log Day Plan to unlock.”
 4. In Apple Calendar, create an all-day event titled `everyday` in **App Lockout Settings**, starting today and repeating daily. On iOS a day with no preset has no blocks.
-5. **Save and Apply**, then run **Update Lockout Cache** without input.
+5. **Save and Apply**, then choose **Sync OpenHabits**.
 
 This uses a new metric so the earlier demos do not accidentally satisfy the rule. The extra logger is a copy you make from the included template; it is not another download. You can change the block's hours after testing.
 
@@ -60,7 +49,7 @@ Open the protected app once with the phone unlocked and approve permissions. If 
 ## 3. Verify both outcomes
 
 - **Before logging Day Plan:** open the protected app. It should send you Home and show your block message.
-- **After logging Day Plan:** run Log Day Plan, confirm its Sheet timestamp, then reopen the app. It should be allowed. Insights passes the recording to Update Lockout Cache; if your installed copy lacks that hook, refresh the cache manually.
+- **After logging Day Plan** run Log Day Plan, confirm its Sheet timestamp, then reopen the app. OpenHabits refreshes local state after recording. Use **Sync OpenHabits** if needed.
 
 If either outcome fails, check that the automation is enabled, the rule references `day_plan`, today’s all-day preset event is `everyday`, and the cache has been refreshed. [Troubleshooting](maintenance.md#troubleshooting) covers connection and file errors.
 
@@ -68,9 +57,9 @@ If either outcome fails, check that the automation is enabled, the rule referenc
 
 Keep **Log Day Plan** somewhere convenient, such as a widget or Home Screen icon. Each new tracking day, your apps stay protected until you finish planning and log it. The starter's tracking day begins at 05:00; [Late Extension Hours](maintenance.md#timezone-settings) controls that boundary.
 
-You do not need to reopen the configurator every day. Log your metrics normally; Insights updates the local cache, and the app-open automation checks access whenever you enter a protected app.
+You do not need to reopen the configurator every day. Log your metrics normally; OpenHabits updates the local cache, and the app-open automation checks access whenever you enter a protected app.
 
-Run **Update Lockout Cache** without input after changing configuration, after changing timezone, or when a recording from Notion/another device has not reached your phone. Locked requests refreshes when needed, but the phone still needs a usable local snapshot. Test permission prompts unlocked before relying on the automations.
+Choose **Sync OpenHabits** after changing configuration, after changing timezone, or when a recording from Notion/another device has not reached your phone. Locked requests refreshes when needed, but the phone still needs a usable local snapshot. Test permission prompts unlocked before relying on the automations.
 
 <a id="temporary-unlocks"></a>
 ### Need a temporary exception?
@@ -93,7 +82,7 @@ For an expiry alarm that sends you Home while an app is still open, use [Calenda
 
 A duration rule needs recorded app time; OpenHabits does not read Apple's Screen Time totals. These helpers are made from your installed templates, with no further downloads:
 
-1. Add a duration/add metric such as `screen_time`, then duplicate **Toggle Timer Template** as **Toggle Screen Time Timer** and configure its metric Text as `[["screen_time"]]`. Read the timer's Comment blocks for its configuration instructions. If using an older installed template, first add `start_overwrite` support from the [timer readout](../shortcut-actions/Toggle%20Timer%20Template.md): its main running-state condition must require **All** existing checks plus `Shortcut Input is not start_overwrite` as a Text comparison.
+1. Add a duration/add metric such as `screen_time`, then duplicate the [retargeted Toggle Timer Template](timers.md#optional-native-timer-template) as **Toggle Screen Time Timer** and configure its metric Text as `[["screen_time"]]`. Read the timer's Comment blocks for its configuration instructions. If using an older installed template, first add `start_overwrite` support from the [timer readout](../shortcut-actions/Toggle%20Timer%20Template.md): its main running-state condition must require **All** existing checks plus `Shortcut Input is not start_overwrite` as a Text comparison.
 2. Create **Start Screen Time Timer** with a Text action containing `start_overwrite`, then a Run Shortcut action calling **Toggle Screen Time Timer** with that Text as input. This starts a fresh interval at each new allowed app session, recovering from a missed stop. Inside **Allowed**, confirm or configure its Run Shortcut action to run **Start Screen Time Timer** when access is allowed. Keep that helper name so Allowed's included action finds it. The [helper readouts](../shortcut-actions/Toggle%20Timer%20Template.md#screen-time-helper-readouts) show the complete start and stop flows.
 3. Create **Stop Screen Time Timer** with a Run Shortcut action calling **Toggle Screen Time Timer** with input `stop`. Create an **App → Is Closed → Run Immediately** automation, select all of your protected apps, and have it run **Stop Screen Time Timer** whenever any of those apps closes.
 4. In **Locked**'s temporary-grant branch (`Route is allow`), also call **Start Screen Time Timer** if temporary sessions should count toward the allowance. That branch bypasses Allowed.

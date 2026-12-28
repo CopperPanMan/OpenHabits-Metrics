@@ -4,7 +4,7 @@ This guide connects your Sheet and shortcuts, then lets you try recording values
 
 **Use an AI to help you through setup.** You are encouraged to give an AI of your choice [a link to this repository](https://github.com/CopperPanMan/OpenHabits-Metrics) and ask it to guide you through setup and usage, explain settings, or answer questions as you go. This works best with capable paid models. Tell it what you want to track or protect so it can help you choose the relevant steps.
 
-You need a Google account and an iPhone with Apple Shortcuts and **Scriptable**. The provided timer uses Scriptable, as do iOS app protection and Calendar Alarms integration. Notion and third-party blocking apps are optional.
+You need a Google account and an iPhone with Apple Shortcuts and **Scriptable**. The consolidated shortcut uses Scriptable for all logging modes.
 
 ## 1. Copy the starter Sheet
 
@@ -76,82 +76,32 @@ You can inspect the code under **Extensions → Apps Script** and remove the scr
 
 ## 3. Install the iPhone shortcuts
 
-Each shortcut contains **Comment blocks with instructions**. Open it in the Shortcuts editor and read those blocks for setup, customization, and optional integrations.
+Only **OpenHabits** is required for logging, timers, local sync and feedback. This build uses the iOS 27 Scriptable action. The previous iCloud links still contain the separate shortcuts. Until a signed release is published, follow the [Mac build and import instructions](shortcut-actions/OpenHabits.md). Keep the exact shortcut name because the menu calls it back.
 
-**Install these three shortcuts:**
+For app protection, also install [Locked](https://www.icloud.com/shortcuts/8e69881cff2d4c43a0194003c1cb86c7) and [Allowed](https://www.icloud.com/shortcuts/6f039200e4e146789659301e609f085a). In Locked, change the **Run Shortcut** target from **Update Lockout Cache** to **OpenHabits**, keeping the text input `fetch_new_cache`. See [app protection](guides/ios-lockouts.md) and [Calendar Alarms integration](guides/calendar-alarms.md) for optional setup.
 
-| Shortcut & install link | What it does and why you need it |
-| --- | --- |
-| **[Insights](https://www.icloud.com/shortcuts/0934f080c7084c0d8ad883d202652216)** | Connects your loggers to the Sheet and displays feedback. Used by both templates. |
-| **[Metric(s) Logger Template](https://www.icloud.com/shortcuts/bca83c9f1d3340f38094778cfca093dc)** | Records one or more metrics. Comes ready for the water demo; duplicate it later for your own loggers. |
-| **[Toggle Timer Template](https://www.icloud.com/shortcuts/84c489c9e49b4721a8cf4346517aa654)** | Starts/stops a timer and records elapsed time. Used for the timer demo; keep it for anything you want to time. |
-
-**Also using iOS app protection?** Install all three below. For the optional [OpenHabits menu](guides/logger.md) or Calendar Alarms integration alone, install **Update Lockout Cache**. You can skip Locked and Allowed.
-
-| Shortcut & install link | What it does and why you need it |
-| --- | --- |
-| **[Locked](https://www.icloud.com/shortcuts/8e69881cff2d4c43a0194003c1cb86c7)** | Checks your rules when a protected app opens and redirects you when blocked. NOTE: *You will need to set an automation to run this whenever a protected app is opened (you choose the apps). Further instructions can be found inside the shortcut.*|
-| **[Allowed](https://www.icloud.com/shortcuts/6f039200e4e146789659301e609f085a)** | Handles allowed access and lets you request a temporary unlock. *Further instructions can be found inside the shortcut.*|
-| **[Update Lockout Cache](https://www.icloud.com/shortcuts/89f524dec58a4701af1e1d381a0d51fd)** | Refreshes the logger menu, iOS protection rules and Calendar Alarms reminder data. The menu calls this shortcut **Sync OpenHabits**. Keep its installed name. |
-
-**For screen-time tracking**, finish the basic demos first, then follow [screen-time setup](guides/ios-lockouts.md#add-a-screen-time-allowance). It covers the timer helpers, app automations, and verification.
-
-## 4. Connect Insights
+## 4. Connect OpenHabits
 
 ### Prepare Scriptable
 
-Do this for the timer demo even if you are not using app protection or Calendar Alarms.
+1. Install Scriptable and open **Settings → File Bookmarks**. Create a bookmark named exactly **Shortcuts** pointing to **iCloud Drive/Shortcuts**.
+2. Run **OpenHabits** with no input on your unlocked iPhone. Approve the prompts to run scripts and access the bookmarked folder. The shortcut installs its embedded copies of **OpenHabits Runtime**, **OpenHabits Logger** and **lockouts** in Scriptable.
+3. Enter the **Web App ID** and **secret** from step 2. OpenHabits checks the connection by fetching a snapshot before saving new settings. Existing connections are reused. Choose **Settings** from the menu to change one.
+4. Run **OpenHabits** again. The [starter configuration](../Examples/starter-config.json) includes a water check-in and a work timer. If the shared starter Sheet predates this update, import that JSON on a fresh copy and use the current bound scripts before continuing. Keep your personal configuration when upgrading an existing Sheet. If you use a different configuration, [enable your menu](guides/logger.md#enable-the-menu) and choose **Sync OpenHabits**.
 
-1. Install **Scriptable**, open **Settings → File Bookmarks**, and create a bookmark named exactly **Shortcuts** pointing to **iCloud Drive/Shortcuts**.
-2. Keep **Toggle Timer Template** under its original name until Insights setup is finished. The current Insights installer detects that template or **Update Lockout Cache** and installs the helper scripts.
-
-### Enter your connection settings
-
-Manually run **Insights**. Enter the same **Secret** and **Web App Id** from step 2, then choose **I'm Finished**. Both templates use these connection settings.
-
-Open Scriptable and confirm **OpenHabits Runtime** is present before trying the timer. Its **Shortcuts** bookmark is needed when the timer confirms a recording.
-
-<details>
-<summary>If OpenHabits Runtime is missing after setup</summary>
-
-An older Insights shortcut may only install scripts when app protection is present. In Scriptable, create scripts named **OpenHabits Runtime** and **lockouts**, pasting the full contents of [OpenHabits Runtime.js](../OpenHabits%20Runtime.js) and [lockouts.js](../lockouts.js) respectively. Keep the **Shortcuts** bookmark from above. These scripts provide the current timer and integration helpers; installing them does not change the actions inside an older shortcut.
-
-</details>
-
-<details>
-<summary>If you installed Update Lockout Cache: refresh your phone</summary>
-
-Confirm **lockouts** is also present in Scriptable. If it is missing, rerun Insights setup or use the manual installation above. Run **Update Lockout Cache** without input once, with the phone unlocked, and approve its permissions.
-
-Follow [app protection](guides/ios-lockouts.md) to activate protection, or [Calendar Alarms integration](guides/calendar-alarms.md) to use reminders and task checks. Installing these shortcuts alone does not protect apps.
-
-</details>
-
-## 5. Try the templates
+## 5. Try logging
 
 ### Record two metrics together
 
-Run **Metric(s) Logger Template**, approve its permissions, and check today's cells. **Glasses of Water** should be `1`, and **Last Drank** should contain the current time. Run it again: the count becomes `2` and Last Drank updates.
-
-The preloaded Text action is:
-
-```json
-[["glass_of_water",1],["last_drank"]]
-```
-
-The explicit `1` adds one glass. Timestamp metrics can record the current time without a supplied value.
+Choose **Log a glass of water**. Check today's cells in your Sheet. **Glasses of Water** should be `1` and **Last Drank** should contain the current time. Try it again to add another glass. The same [direct input](guides/build-your-own-shortcuts.md) is `[["glass_of_water",1],["last_drank"]]`.
 
 ### Time a session
 
-Run **Toggle Timer Template** to start. Wait a minute, then run it again to stop. The elapsed time should appear in **Time Working**. A second completed session adds to the same daily total. Starting alone does not write a duration.
-
-The timer comes configured with `[["time_working"]]`. Its comment blocks explain optional calendar/Focus actions; you can leave those out of the demo.
-
-If either demo fails, use [Troubleshooting](guides/maintenance.md#troubleshooting) before continuing.
+Select **Time Working** to start. Wait a minute, then select it again to stop. Only stopping records the duration. Another session adds to today's total. See [Troubleshooting](guides/maintenance.md#troubleshooting) if either test fails.
 
 ## 6. Make it yours
 
-Prefer one menu for everyday logging? In **2. Edit Config**, choose **Logger Menu → Enable logger menu**. Follow the [OpenHabits shortcut guide](guides/logger.md) to set it up on your phone. After that, new metrics appear when you apply and sync. Existing shortcuts and automations work independently.
+Manage your iPhone menu under **2. Edit Config → Logger Menu**. Hide an item to keep using it with QR codes and automations. [Learn about groups, timers and prompts](guides/logger.md).
 
 ### Create your first personal habit
 
@@ -160,13 +110,12 @@ Try a one-tap habit called **Flossed**:
 1. Open the Sheet's settings panel and use **Copy Current Configuration → Open Config Editor → Load Copied Configuration**.
 2. Under **Add a metric**, choose **Done / not done**, click **Add metric**, and change its Display Name to **Flossed**. Its generated Metric ID becomes `flossed`; keep that ID.
 3. Choose **Finish and Copy for OpenHabits**, return to the Sheet panel, paste the configuration, and choose **Save and Apply**. This creates its tracking row; ordinary configuration changes do not need a new deployment.
-4. For a separate one-tap shortcut, open Flossed in the editor and choose **Advanced → Generate shortcut text**. The generator selects it and produces `[["flossed",1]]`. Choose **Copy metric text**.
-5. Duplicate **Metric(s) Logger Template**, rename the copy **Log Flossed**, and replace its entire **Text** action with the copied text. Confirm its **Run Shortcut** action calls **Insights**.
-6. Run **Log Flossed**, approve any permissions, and check that its Sheet cell is `1`. Add it to your Home Screen or a Shortcuts widget so it is easy to run after flossing. This recipe keeps the first recording, so a second tap that day leaves it at `1`.
+4. In **OpenHabits**, choose **Sync OpenHabits**, then run **Flossed**. Verify the value is `1`. A second tap keeps the first recording.
+5. For an optional Home Screen shortcut, create **Text** containing `[["flossed",1]]`, then **Run Shortcut → OpenHabits** with that text as input.
 
 The same flow works for other metrics. See [logger input examples](guides/metrics.md) for values you enter each time, [timers](guides/timers.md) for durations, or [quick launchers](guides/launchers.md) for QR codes, NFC, and Siri.
 
-After applying changes, choose **Sync OpenHabits** in the logger menu on each iPhone. If you use app protection or Calendar Alarms without the menu, run **Update Lockout Cache** without input instead.
+After applying changes, choose **Sync OpenHabits** in the logger menu on each iPhone.
 
 <details>
 <summary>Organize a larger configuration and find advanced settings</summary>

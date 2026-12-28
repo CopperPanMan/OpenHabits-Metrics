@@ -15,7 +15,7 @@
     return PREFIX + encodeURIComponent(name);
   }
 
-  function buildInsightsUrl(metricText, shortcutName) {
+  function buildDirectUrl(metricText, shortcutName) {
     const text = String(metricText || '').trim();
     if (!text) throw new Error('Paste the shortcut-ready metric text first.');
     if (/<[^<>]*provided[\s_]input[^<>]*>/i.test(text)) {
@@ -29,7 +29,7 @@
       typeof entry[0] !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(entry[0]) ||
       (entry.length === 2 && typeof entry[1] !== 'string' && !(typeof entry[1] === 'number' && Number.isFinite(entry[1])))
     )) throw new Error('Use a list of metric entries: ["metric_id"] or ["metric_id", value], with a number or quoted text value.');
-    return buildShortcutUrl(shortcutName || 'Insights') + '&input=text&text=' + encodeURIComponent(text);
+    return buildShortcutUrl(shortcutName || 'OpenHabits') + '&input=text&text=' + encodeURIComponent(text);
   }
 
   function loggerCommandText({ action, id }, command) {
@@ -68,8 +68,8 @@
     if (typeof document === 'undefined') return;
     const nameInput = document.getElementById('qrShortcutName');
     const modeInput = document.getElementById('qrLaunchMode');
-    const metricTextInput = document.getElementById('qrMetricText');
-    const metricTextGroup = document.getElementById('qrMetricTextGroup');
+    const direct = document.getElementById('qrDirect');
+    const directGroup = document.getElementById('qrDirectGroup');
     const modeHint = document.getElementById('qrModeHint');
     const urlInput = document.getElementById('qrLaunchUrl');
     const generateBtn = document.getElementById('qrGenerateBtn');
@@ -86,23 +86,20 @@
     const shortcutStatus = document.getElementById('shortcutMetricStatus');
     const shortcutGenerateBtn = document.getElementById('shortcutTextGenerate');
     const shortcutCopyBtn = document.getElementById('shortcutTextCopy');
-    if (!nameInput || !modeInput || !metricTextInput || !generateBtn || !shortcutSearch || !shortcutOptions) return;
+    if (!nameInput || !modeInput || !direct || !generateBtn || !shortcutSearch || !shortcutOptions) return;
 
     let canvas = null;
     let configuredMetrics = [];
     const selectedMetricIds = new Set();
     const fixedValues = new Map();
-    const modeNames = { dedicated: '', insights: 'Insights' };
     const loggerCommand = document.getElementById('loggerCommand');
     const loggerInput = document.getElementById('loggerInput');
     const copyCommand = document.getElementById('copyLoggerInput');
     const loggerStatus = document.getElementById('loggerStatus');
     const loggerName = document.getElementById('qrLoggerName');
     const menuSelect = document.getElementById('qrMenuItem');
-    const itemId = document.getElementById('qrItemId');
     const timerCommand = document.getElementById('qrTimerCommand');
     const menuItems = new Map();
-    let currentMode = modeInput.value;
 
     function addOption(parent, label, value) {
       const option = document.createElement('option');
@@ -113,8 +110,8 @@
 
     function updateMenuSelection() {
       const item = menuItems.get(menuSelect.value);
-      itemId.value = item?.id || '';
-      document.getElementById('qrItemIdGroup').hidden = !itemId.value;
+      directGroup.hidden = !item?.directEntries?.length || modeInput.value !== 'logger';
+      if (directGroup.hidden) direct.checked = false;
       document.getElementById('qrTimerGroup').hidden = item?.action !== 'timer';
       generateBtn.disabled = modeInput.value === 'logger' && !item;
     }
@@ -133,7 +130,7 @@
       menuSelect.replaceChildren();
       loggerCommand.replaceChildren();
       addOption(menuSelect, 'Choose a menu item', '');
-      addOption(loggerCommand, 'Choose an action', '');
+      addOption(loggerCommand, 'Choose a menu item', '');
       const available = (menu || []).filter(item => !item.invalid);
       const titles = new Set();
       const duplicates = new Set();
@@ -142,9 +139,10 @@
         titles.add(title);
       }
       for (const item of available) {
-        const label = item.title + ' · ' + item.id;
+        const title = duplicates.has(item.title) ? item.title + ' · ' + item.id : item.title;
+        const label = title + (item.hidden ? ' (hidden)' : '');
         menuItems.set(item.id, item);
-        addOption(menuSelect, duplicates.has(item.title) ? label : item.title, item.id);
+        addOption(menuSelect, label, item.id);
         if (item.action === 'timer') {
           for (const command of ['start', 'stop', 'toggle']) {
             addOption(loggerCommand, label + ' — ' + command, loggerCommandText(item, command));
@@ -169,6 +167,10 @@
       const key = previous && (previous.id || ':' + previous.action);
       if (previous && menuItems.get(key)?.action === previous.action) {
         menuSelect.value = key;
+        if (direct.checked && JSON.stringify(previous.directEntries) !== JSON.stringify(menuItems.get(key).directEntries)) {
+          direct.checked = false;
+          clearQr();
+        }
       } else {
         menuSelect.value = '';
         timerCommand.value = 'toggle';
@@ -191,7 +193,9 @@
         loggerStatus.textContent = 'Copy the selected command manually.';
       }
     });
+    direct.addEventListener('change', clearQr);
     menuSelect.addEventListener('change', () => {
+      direct.checked = false;
       timerCommand.value = 'toggle';
       updateMenuSelection();
       clearQr();
@@ -335,12 +339,14 @@
         if (!shortcutName) throw new Error('Enter a Shortcut name first.');
         let url = buildShortcutUrl(shortcutName);
         let label = shortcutName;
-        if (modeInput.value === 'insights') url = buildInsightsUrl(metricTextInput.value, shortcutName);
         if (logger) {
           const item = menuItems.get(menuSelect.value);
           if (!item) throw new Error('Choose a menu item first.');
-          const command = loggerCommandText(item, timerCommand.value);
-          url += '&input=text&text=' + encodeURIComponent(command);
+          if (direct.checked && item.directEntries?.length) {
+            url = buildDirectUrl(JSON.stringify(item.directEntries), shortcutName);
+          } else {
+            url += '&input=text&text=' + encodeURIComponent(loggerCommandText(item, timerCommand.value));
+          }
           label = item.title + (item.action === 'timer' ? ' — ' + timerCommand.value : '');
         } else nameInput.value = shortcutName;
         drawQr(url, label);
@@ -348,7 +354,6 @@
         openLink.href = url;
         setOutputEnabled(true);
         status.textContent = logger ? 'Code ready. Test it on a synced iPhone before printing.' :
-          modeInput.value === 'insights' ? 'QR code generated. It sends the metric text to your installed Insights Shortcut.' :
             'QR code generated. Scan it on a device where this Shortcut is installed.';
       } catch (error) {
         clearQr();
@@ -365,8 +370,6 @@
     }
 
     function updateMode() {
-      const insights = modeInput.value === 'insights';
-      metricTextGroup.hidden = !insights;
       const logger = modeInput.value === 'logger';
       document.getElementById('qrNameGroup').hidden = logger;
       document.getElementById('qrMenuGroup').hidden = !logger;
@@ -377,31 +380,14 @@
         modeHint.textContent = 'Run one item directly. After changing your menu, save it in the Sheet and sync OpenHabits on your iPhone.';
         return;
       }
-      modeHint.textContent = insights
-        ? 'Log metrics without a separate logger Shortcut for each metric. Insights must still be installed and set up on your phone. The QR sends fixed input; it does not ask for values.'
-        : 'Launch an installed Shortcut by its exact name. Use this for loggers that ask for input or perform other actions.';
-      nameInput.placeholder = insights ? 'Insights' : 'Log Meditation';
+      modeHint.textContent = 'Launch any installed Apple shortcut by its exact name.';
     }
 
     modeInput.addEventListener('change', () => {
-      if (currentMode !== 'logger') modeNames[currentMode] = nameInput.value;
-      currentMode = modeInput.value;
-      if (currentMode !== 'logger') nameInput.value = modeNames[currentMode];
       updateMode();
       clearQr();
     });
     nameInput.addEventListener('input', clearQr);
-    metricTextInput.addEventListener('input', clearQr);
-    document.getElementById('qrUseMetricText').addEventListener('click', () => {
-      if (!shortcutOutput.value && !generateShortcutText()) {
-        advancedTools.open = true;
-        shortcutSearch.scrollIntoView({ block: 'center' });
-        shortcutSearch.focus({ preventScroll: true });
-        return;
-      }
-      metricTextInput.value = shortcutOutput.value;
-      clearQr();
-    });
     nameInput.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') generate();
     });
@@ -412,7 +398,7 @@
       if (!shortcutOutput.value && !generateShortcutText()) return;
       try {
         await navigator.clipboard.writeText(shortcutOutput.value);
-        shortcutStatus.textContent = 'Copied. Replace the Metric Logger Shortcut Text action.';
+        shortcutStatus.textContent = 'Copied. Paste into Text and pass the result to Run Shortcut → OpenHabits.';
       } catch (_) {
         shortcutStatus.textContent = 'Clipboard copy failed. Select and copy the generated text manually.';
       }
@@ -465,5 +451,5 @@
     else init();
   }
 
-  return { normalizeShortcutName, buildShortcutUrl, buildInsightsUrl, buildShortcutMetricText, loggerCommandText };
+  return { normalizeShortcutName, buildShortcutUrl, buildDirectUrl, buildShortcutMetricText, loggerCommandText };
 }));

@@ -1,7 +1,13 @@
 {
   "product": "OpenHabits Metrics",
-  "runtimeVersion": "1.2.2",
+  "runtimeVersion": "2.0.0",
   "inputFormat": "command_or_list",
+  "shortcut": {
+    "builder": "tools/build_shortcut.py",
+    "bootstrap": "Inline Scriptable/OpenHabits Bootstrap.js",
+    "embedded": ["OpenHabits Runtime.js", "OpenHabits Logger.js", "lockouts.js"],
+    "operations": ["begin", "configure", "record_response", "snapshot_response"]
+  },
   "scripts": [
     {
       "name": "OpenHabits Runtime",

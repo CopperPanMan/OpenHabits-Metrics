@@ -1,4 +1,6 @@
-# Update Lockout Cache
+# Update Lockout Cache (previous shortcut)
+
+> For new builds use [OpenHabits](OpenHabits.md). This page documents the separate shortcut for existing installations.
 
 Full replacement action readout, 2026-10-19, for OpenHabits Runtime 1.2.2. Input is empty for refresh, `fetch_new_cache` for forced refresh, or a metric response for local patching. Output is the selected prepare/commit **Dictionary**, including numeric `cacheOK` (1 usable, 0 failed/unavailable). The legacy `updatedState` field remains inside that Dictionary.
 

@@ -1,12 +1,14 @@
 # Track time
 
-The [setup demo](../setup.md#time-a-session) uses **Toggle Timer Template** itself, preloaded with `[["time_working"]]`. Run it once to start and again to stop; completed sessions add to **Time Working** in the Sheet.
-
-Before using the current timer, complete [Prepare Scriptable](../setup.md#prepare-scriptable): install **OpenHabits Runtime** and create its **Shortcuts** file bookmark. The timer needs these to confirm a recording even when app protection and Calendar Alarms are not in use.
+Under **Logger Menu**, select a single duration metric. It defaults to a timer. Use **Add** on the metric to accumulate sessions. Select it once to start and again to record elapsed time. See [timer hooks and pending time](logger.md#timers).
 
 ## Make your own timer
 
-Add a duration metric in the Config Editor and choose additive recording if sessions should accumulate. Duplicate your installed **Toggle Timer Template**, replace its configured metric ID, and confirm its recording action calls **Insights**. Test a short session before adding automations.
+For a Home Screen button or automation, [generate a timer command](build-your-own-shortcuts.md) and pass it to OpenHabits. Use the same item for start and stop. The menu timer and the separate native template have independent state.
+
+## Optional native timer template
+
+For native calendar or Focus actions and existing screen-time setups, duplicate the [Toggle Timer Template](../downloads.md#previous-icloud-copies). Set its **Run Shortcut** recording target to **OpenHabits** and keep the original response connected to `timer_ack`.
 
 Each shortcut contains **Comment blocks with instructions**. The timer template's blocks explain its configuration and identify optional calendar events, Focus changes, wallpapers, or native countdown timers. Choose the actions you want in your copy; no separate demo shortcut is needed.
 

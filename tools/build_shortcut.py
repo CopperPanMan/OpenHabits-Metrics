@@ -1,0 +1,197 @@
+"""Build the unsigned Apple Shortcuts source locally. No imports or live data."""
+import argparse
+import json
+import plistlib
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTABLE = dict(AppIntentIdentifier="UnifiedRunScriptIntent",
+                  BundleIdentifier="dk.simonbs.Scriptable",
+                  Name="Scriptable", TeamIdentifier="8NQFWJHC63")
+
+
+def bundle(name):
+    runtime = (ROOT / "OpenHabits Runtime.js").read_text()
+    logger = (ROOT / "OpenHabits Logger.js").read_text()
+    runtime = runtime.replace('const LOGGER_SCRIPT = "OpenHabits Logger";',
+                              f'const LOGGER_SCRIPT = "{name} Logger";')
+    logger = logger.replace("const LAUNCHER = 'OpenHabits';", f"const LAUNCHER = '{name}';")
+    if name == "OpenHabits Test":
+        logger = logger.replace("'loggerTimers.json'", "'loggerTimersTest.json'")
+    scripts = {name + " Runtime.js": runtime, name + " Logger.js": logger}
+    if name == "OpenHabits":
+        scripts["lockouts.js"] = (ROOT / "lockouts.js").read_text()
+    installer = (ROOT / "Inline Scriptable/OpenHabits Bootstrap.js").read_text()
+    return installer.replace("/* OPENHABITS_BUNDLE */ null", json.dumps(scripts))
+
+
+def token(ref, kind=None):
+    if not isinstance(ref, dict):
+        ref = {"Type": "Variable", "VariableName": ref}
+    if kind:
+        ref = dict(ref, Aggrandizements=ref.get("Aggrandizements", []) + [
+            {"Type": "WFCoercionVariableAggrandizement", "CoercionItemClass": "WF" + kind + "ContentItem"}])
+    return ref
+
+
+def attachment(ref, kind=None):
+    return {"WFSerializationType": "WFTextTokenAttachment", "Value": token(ref, kind)}
+
+
+def inline(ref, kind=None, prefix=""):
+    return {"WFSerializationType": "WFTextTokenString", "Value": {
+        "string": prefix + "\ufffc",
+        "attachmentsByRange": {"{%d, 1}" % len(prefix): token(ref, kind)}}}
+
+
+def fields(items):
+    def text(value):
+        return {"WFSerializationType": "WFTextTokenString", "Value": {"string": value}}
+    return {"WFSerializationType": "WFDictionaryFieldValue", "Value": {"WFDictionaryFieldValueItems": [
+        {"WFItemType": 0, "WFKey": text(k), "WFValue": text(v) if isinstance(v, str) else inline(v, "String")}
+        for k, v in items.items()]}}
+
+
+def workflow(test=False):
+    name = "OpenHabits Test" if test else "OpenHabits"
+    actions = []
+    groups = []
+
+    def uid(label):
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, name + "/" + str(len(actions)) + "/" + label)).upper()
+
+    def add(action, output="", **kwargs):
+        ident = "is.workflow.actions." + action if not action.startswith("dk.") else action
+        params = dict(kwargs, UUID=uid(action))
+        if output:
+            params["CustomOutputName"] = output
+        actions.append({"WFWorkflowActionIdentifier": ident, "WFWorkflowActionParameters": params})
+        return dict(Type="ActionOutput", OutputName=output, OutputUUID=params["UUID"])
+
+    def setvar(key, value):
+        add("setvariable", WFVariableName=key, WFInput=attachment(value))
+
+    def value(field, source="State", label=None):
+        return add("getvalueforkey", label or field, WFInput=attachment(source), WFDictionaryKey=field)
+
+    def when(ref, condition=4, text=None):
+        group = uid("if")
+        groups.append(group)
+        params = dict(WFControlFlowMode=0, GroupingIdentifier=group, WFCondition=condition)
+        kind = "Boolean" if condition == 4 and text is None else "String"
+        params["WFInput"] = {"Type": "Variable", "Variable": attachment(ref, kind)}
+        if text is not None:
+            params["WFConditionalActionString"] = text
+        add("conditional", **params)
+
+    def end():
+        add("conditional", WFControlFlowMode=2, GroupingIdentifier=groups.pop())
+
+    def run(label, request=None):
+        params = dict(AppIntentDescriptor=SCRIPTABLE, OpenWhenRun=False, ShowWhenRun=False)
+        if request is None:
+            params.update(source="javaScript", javaScript=bundle(name))
+        else:
+            runtime = name + " Runtime"
+            params.update(inputType="json", json=inline(request), text=attachment(request),
+                          savedScript={"identifier": runtime, "symbol": {"systemName": "curlybraces"},
+                                       "title": {"key": runtime}})
+        result = add("dk.simonbs.Scriptable.UnifiedRunScriptIntent", label + "Raw", **params)
+        return add("detect.dictionary", label, WFInput=attachment(result))
+
+    def post(stage):
+        url = value("url", label=stage + "URL")
+        body = value(stage + "Body")
+        reply = add("downloadurl", stage + "Reply", WFURL=inline(url), WFHTTPMethod="POST",
+                    WFHTTPBodyType="File", WFHTTPHeaders=fields({"Content-Type": "application/json"}),
+                    WFRequestVariable=attachment(body))
+        if stage != "notion":
+            raw = add("gettext", stage + "Text", WFTextActionText=inline(reply, "String"))
+            context = value("context", label=stage + "Context")
+            req = add("dictionary", stage + "Request", WFItems=fields(
+                dict(op=stage + "_response", context=context, response=raw)))
+            setvar("State", run(stage + "Result", req))
+
+    # Only a manual launch or the explicit settings command enters setup.
+    incoming = {"Type": "ExtensionInput"}
+    raw = add("gettext", "InputText", WFTextActionText=inline(incoming, "String"))
+    setvar("Request", add("dictionary", "InitialRequest", WFItems=fields({"op": "begin", "input": raw})))
+    prefixed = add("gettext", "SetupCheck", WFTextActionText=inline(raw, "String", "v1:"))
+    matched = add("text.match", "ManualOrSettings", WFInput=attachment(prefixed),
+                  WFMatchTextPattern=r'^v1:\s*(?:\{\s*"action"\s*:\s*"settings"\s*\})?\s*$')
+    when(matched, 100)
+    boot = run("Bootstrap")
+    needed = value("needsSetup", boot)
+    # Avoid a multiple-condition predicate, which serializes differently by OS.
+    setup = add("gettext", "SetupFlag", WFTextActionText="skip")
+    setvar("Setup", setup)
+    when(needed)
+    setvar("Setup", prefixed)
+    end()
+    when(prefixed, 5, "v1:")
+    setvar("Setup", prefixed)
+    end()
+    when("Setup", 5, "skip")
+    default_id = value("webAppId", boot, "CurrentID")
+    web_id = add("ask", "WebAppID", WFInputType="Text", WFAskActionPrompt="OpenHabits Web App ID",
+                 WFAskActionDefaultAnswer=inline(default_id, "String"))
+    secret = add("ask", "Secret", WFInputType="Text",
+                 WFAskActionPrompt="OpenHabits secret. Leave blank to keep it for this deployment.")
+    setvar("Request", add("dictionary", "SetupRequest", WFItems=fields(
+        dict(op="configure", webAppId=web_id, secret=secret))))
+    end()
+    end()
+
+    setvar("State", run("Prepared", "Request"))
+    route = value("route")
+    when(route, text="menu")
+    add("openurl", WFInput=inline(value("menuURL"), "String"))
+    add("exit")
+    end()
+    when(route, text="record")
+    when(value("vibrate"))
+    add("vibrate")
+    end()
+    post("record")
+    end()
+    when(value("needsSnapshot"))
+    post("snapshot")
+    end()
+
+    when(value("runCalendarCleanup"))
+    shortcuts = add("getmyworkflows", "Installed")
+    shortcuts["Aggrandizements"] = [dict(PropertyName="Name", Type="WFPropertyVariableAggrandizement")]
+    engine = add("gettext", "EngineName", WFTextActionText="Calendar Alarm Engine")
+    when(shortcuts, 99, inline(engine, "String"))
+    record = value("recordResponse")
+    add("runworkflow", WFInput=attachment(record, "Dictionary"), WFShowWorkflow=False,
+        WFWorkflow=attachment(engine), WFWorkflowName=attachment(engine))
+    end()
+    end()
+    notice = add("gettext", "Notice", WFTextActionText=inline(value("notification"), "String"))
+    when(notice, 5, "")
+    add("notification", WFNotificationActionBody=inline(notice), WFNotificationActionSound=False)
+    end()
+    when(value("updateNotion"))
+    post("notion")
+    end()
+    add("output", WFOutput=inline(value("result"), "Dictionary"))
+    assert not groups
+    return dict(WFWorkflowActions=actions, WFWorkflowClientVersion="4610",
+                WFWorkflowHasOutputFallback=False, WFWorkflowHasShortcutInputVariables=True,
+                WFWorkflowMinimumClientVersion=3010, WFWorkflowMinimumClientVersionString="3010",
+                WFQuickActionSurfaces=[], WFWorkflowTypes=["WFWorkflowTypeShowInSearch"],
+                WFWorkflowInputContentItemClasses=["WFStringContentItem", "WFDictionaryContentItem"],
+                WFWorkflowOutputContentItemClasses=["WFDictionaryContentItem"],
+                WFWorkflowIcon=dict(WFWorkflowIconGlyphNumber=59649, WFWorkflowIconStartColor=463140863))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("output", type=Path, help="Unsigned source .shortcut file")
+    parser.add_argument("--test", action="store_true", help="Use a separate test launcher and scripts")
+    args = parser.parse_args()
+    result = workflow(args.test)
+    args.output.write_bytes(plistlib.dumps(result, fmt=plistlib.FMT_BINARY))
+    print(f'Built {len(result["WFWorkflowActions"])} action records in {args.output}')

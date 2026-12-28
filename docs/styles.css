@@ -220,7 +220,7 @@ button.chip-remove { border: 0; border-radius: 999px; padding: 0; width: 1.35rem
 .editor-card[open] > summary { margin-bottom: .8rem; }
 .editor-card > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
 .editor-card[hidden], .metric-navigator a[hidden] { display: none; }
-.folder-tile[hidden], #qrMetricTextGroup[hidden] { display: none; }
+.folder-tile[hidden] { display: none; }
 .folder-tile { border-left: 5px solid #a16207; scroll-margin-top: 5rem; }
 .folder-tile > summary { list-style: none; cursor: pointer; overflow-wrap: anywhere; }
 .folder-tile > summary::-webkit-details-marker { display: none; }
@@ -279,7 +279,7 @@ button.chip-remove { border: 0; border-radius: 999px; padding: 0; width: 1.35rem
 }
 .qr-controls, .qr-fields { display: flex; flex-direction: column; gap: .55rem; min-width: 0; }
 .qr-fields[hidden], .qr-controls .field-hint:empty, .qr-controls .status:empty { display: none; }
-.qr-controls input, .qr-controls select, #advancedTools input:not([type="checkbox"]), #loggerCommand {
+.qr-controls input:not([type="checkbox"]), .qr-controls select, #advancedTools input:not([type="checkbox"]), #loggerCommand {
   min-width: 0;
   width: 100%;
 }
@@ -327,10 +327,10 @@ button.chip-remove { border: 0; border-radius: 999px; padding: 0; width: 1.35rem
 .logger-field { align-items: center; border-top: 1px solid var(--border); padding-top: .75rem; }
 .logger-field .controls { justify-content: flex-end; }
 .logger-field .field-hint { margin: 0; }
-#loggerInput, #qrItemId { font-family: ui-monospace, monospace; }
+#loggerInput { font-family: ui-monospace, monospace; }
 #loggerTab { scroll-margin-top: 1rem; }
-#tab-logger > .config-field { flex-direction: row; align-items: center; gap: .5rem; margin-bottom: .5rem; }
-#tab-logger > .config-field > input[type="checkbox"] {
+.logger-card .config-field:has(input[type="checkbox"]) { flex-direction: row; align-items: center; gap: .5rem; margin-bottom: .5rem; }
+.logger-card .config-field:has(input[type="checkbox"]) > input[type="checkbox"] {
   order: -1;
   flex: none;
   width: 1.1rem;
@@ -339,7 +339,7 @@ button.chip-remove { border: 0; border-radius: 999px; padding: 0; width: 1.35rem
   accent-color: var(--accent);
   cursor: pointer;
 }
-#tab-logger > .config-field label { color: var(--text); font-weight: 600; cursor: pointer; }
+.logger-card .config-field:has(input[type="checkbox"]) label { color: var(--text); font-weight: 600; cursor: pointer; }
 #advancedTools > summary { cursor: pointer; font-size: 1.25rem; font-weight: 600; }
 #advancedTools > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 #advancedTools > section { margin-top: 1rem; border-top: 1px solid var(--border); padding-top: 1rem; }
@@ -349,3 +349,9 @@ button.chip-remove { border: 0; border-radius: 999px; padding: 0; width: 1.35rem
 #advancedTools a { color: var(--accent); }
 #copyLoggerInput { margin-top: .6rem; }
 #loggerStatus:empty { display: none; }
+
+#qrDirectGroup label { display: flex; gap: .55rem; align-items: center; cursor: pointer; }
+#qrDirect { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--accent); }
+#exportText[hidden] { display: none; }
+.logger-card > .section, #tab-logger > .section { margin-top: 1rem; }
+.logger-card > .section button { margin-top: .7rem; }

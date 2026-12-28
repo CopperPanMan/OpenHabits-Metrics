@@ -19,11 +19,12 @@
       <button id="loadClipboardBtn" type="button">Load Copied Configuration</button>
       <details class="import-fallback">
         <summary>Manual import and recovery</summary>
-      <textarea id="importText" rows="10" placeholder="Paste configuration JSON (legacy Config.gs is also accepted)"></textarea>
+      <textarea id="importText" rows="10" placeholder="Paste configuration JSON"></textarea>
       <div class="row gap">
         <button id="parseBtn">Load Pasted Config</button>
         <label class="file-button secondary" for="importFile">Import JSON File</label>
         <input id="importFile" class="visually-hidden" type="file" accept="application/json,.json">
+        <button id="downloadBtn" class="secondary" type="button">Download JSON backup</button>
         <button id="restoreDraftBtn" class="secondary" type="button" hidden>Restore Local Draft</button>
       </div>
       </details>
@@ -58,31 +59,21 @@
       <button id="exportBtn">Finish and Copy for OpenHabits</button>
       <p id="exportStatus" class="status"></p>
       <div id="validationErrors" aria-label="Configuration validation errors" hidden></div>
-      <details class="export-advanced">
-        <summary>Backup and migration options</summary>
-        <label for="exportText">Configuration JSON</label>
-        <textarea id="exportText" rows="14" placeholder="Generated output will appear here..."></textarea>
-        <div class="row gap">
-          <button id="copyBtn" class="secondary">Copy Generated Output</button>
-          <button id="downloadBtn" class="secondary">Download JSON Backup</button>
-          <button id="legacyExportBtn" class="secondary">Generate Legacy Config.gs</button>
-        </div>
-      </details>
+      <textarea id="exportText" aria-label="Configuration JSON" rows="10" readonly hidden></textarea>
     </section>
 
     <section class="panel" aria-labelledby="shortcutQrHeading">
       <div class="section-header">
-        <h2 id="shortcutQrHeading">4. QR Code Generator</h2>
+        <h2 id="shortcutQrHeading">QR Code Generator (Optional)</h2>
         <button type="button" id="openLoggerMenu" class="secondary" aria-controls="tab-logger">Set up logger menu</button>
       </div>
-      <p>Scan a code on your iPhone to run a shortcut. Your browser generates the code locally.</p>
+      <p>Log a metric or run a menu item directly from a QR code.</p>
       <div class="qr-layout">
         <div class="qr-controls">
           <label for="qrLaunchMode">Launch mode</label>
           <select id="qrLaunchMode" aria-describedby="qrModeHint">
-            <option value="logger">OpenHabits menu item</option>
-            <option value="dedicated">Launch your shortcut by name</option>
-            <option value="insights">Launch Insights with metric input</option>
+            <option value="logger">Run an OpenHabits menu item</option>
+            <option value="dedicated">Launch a shortcut by name</option>
           </select>
           <p id="qrModeHint" class="field-hint"></p>
 
@@ -91,9 +82,9 @@
             <select id="qrMenuItem" aria-describedby="qrMenuHint"></select>
             <p id="qrMenuHint" class="field-hint" aria-live="polite"></p>
             <div class="grid">
-              <div id="qrItemIdGroup" class="qr-fields" hidden>
-                <label for="qrItemId">Menu Item ID</label>
-                <input id="qrItemId" readonly>
+              <div id="qrDirectGroup" class="qr-fields" hidden>
+                <label><input id="qrDirect" type="checkbox"> Log directly without showing Scriptable</label>
+                <p class="field-hint">The code stores the metric IDs and fixed values. Anyone can read them. Make a new code if the item changes. Your iPhone may still ask you to unlock.</p>
               </div>
               <div id="qrTimerGroup" class="qr-fields" hidden>
                 <label for="qrTimerCommand">Timer action</label>
@@ -110,13 +101,6 @@
             <input id="qrShortcutName" type="text" autocomplete="off" placeholder="Log Meditation">
             <p class="field-hint">Enter the name exactly as it appears in Apple Shortcuts.</p>
           </div>
-          <div id="qrMetricTextGroup" class="qr-fields" hidden>
-            <label for="qrMetricText">Shortcut-ready metric text</label>
-            <textarea id="qrMetricText" rows="3" placeholder='[["flossed",1],["last_drank"]]'></textarea>
-            <p class="field-hint">Paste metric text or generate it under Advanced below. Replace all placeholders with fixed values before generating this QR.</p>
-            <button id="qrUseMetricText" class="secondary" type="button">Use generated metric text</button>
-          </div>
-
           <div class="row gap">
             <button id="qrGenerateBtn" type="button" disabled>Generate QR Code</button>
             <button id="qrDownloadBtn" class="secondary" type="button" disabled>Download PNG</button>
@@ -129,7 +113,7 @@
             <div id="qrLoggerNameGroup" class="qr-fields">
               <label for="qrLoggerName">OpenHabits shortcut name</label>
               <input id="qrLoggerName" type="text" autocomplete="off" placeholder="OpenHabits">
-              <p class="field-hint">Leave blank unless you renamed the OpenHabits shortcut on your phone.</p>
+              <p class="field-hint">Leave blank for OpenHabits. Use OpenHabits Test to try the separate test build.</p>
             </div>
             <label for="qrLaunchUrl">Launch URL</label>
             <input id="qrLaunchUrl" type="text" readonly placeholder="Generate a code to see its URL">
@@ -142,20 +126,21 @@
     </section>
 
     <details class="panel" id="advancedTools">
-      <summary>5. Advanced</summary>
+      <summary>Advanced</summary>
       <section aria-labelledby="loggerInputHeading">
-        <h3 id="loggerInputHeading">OpenHabits Shortcut Input</h3>
-        <p>For an automation or NFC tag, copy a command into a <strong>Text</strong> action and pass it to <strong>Run Shortcut → OpenHabits</strong>. Leave the input empty to open the menu. <a href="https://github.com/CopperPanMan/OpenHabits-Metrics/blob/main/Repo%20Docs/guides/build-your-own-shortcuts.md">Shortcut input guide</a></p>
+        <h3 id="loggerInputHeading">Trigger a menu item from a custom shortcut</h3>
+        <p>Choose a menu item below. In a new Apple shortcut, paste the command into <strong>Text</strong>. Add <strong>Run Shortcut → OpenHabits</strong> and pass it the Text output.</p>
+        <p>For an NFC tag or another automation, set the trigger to run that new shortcut. <a href="https://github.com/CopperPanMan/OpenHabits-Metrics/blob/main/Repo%20Docs/guides/build-your-own-shortcuts.md">Shortcut input guide</a></p>
         <div class="grid">
-          <div><label for="loggerCommand">Action</label><select id="loggerCommand"></select></div>
+          <div><label for="loggerCommand">Menu item</label><select id="loggerCommand"></select></div>
           <div><label for="loggerInput">Shortcut Input</label><input id="loggerInput" readonly></div>
         </div>
         <button type="button" id="copyLoggerInput" disabled>Copy command</button>
         <p id="loggerStatus" class="status" aria-live="polite"></p>
       </section>
       <section aria-labelledby="metricTextHeading">
-        <h3 id="metricTextHeading">Shortcut-ready metric text</h3>
-        <p>Use this for a separate shortcut, automation or direct Insights QR code. For a dedicated logger, duplicate <strong>Metric(s) Logger Template</strong> and paste the generated text into its <strong>Text</strong> action. Apply new metrics in your Sheet before logging.</p>
+        <h3 id="metricTextHeading">Log metrics directly from a custom shortcut</h3>
+        <p>Use this when your shortcut already has the values, such as a water amount or a Health measurement. Select metrics and paste the generated text into <strong>Text</strong>, then pass it to <strong>Run Shortcut → OpenHabits</strong>. This skips the menu and its prompts.</p>
         <p>Completions and timestamps are ready to run. For other values, enter a fixed value or replace each placeholder such as <code>&lt;water_provided_input&gt;</code> with the matching Shortcuts variable. See <a href="https://github.com/CopperPanMan/OpenHabits-Metrics/blob/main/Repo%20Docs/guides/metrics.md">logger setup</a> for free-form text.</p>
         <label for="shortcutMetricSearch">Find configured metrics</label>
         <input id="shortcutMetricSearch" type="search" autocomplete="off" placeholder="Search by name or metric ID">
