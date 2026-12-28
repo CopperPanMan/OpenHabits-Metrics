@@ -81,6 +81,10 @@
             <label for="qrMenuItem">Menu item</label>
             <select id="qrMenuItem" aria-describedby="qrMenuHint"></select>
             <p id="qrMenuHint" class="field-hint" aria-live="polite"></p>
+            <div id="qrVibrateGroup" class="qr-fields" hidden>
+              <label><input id="qrVibrate" type="checkbox" checked> Vibrate on scan</label>
+              <p class="field-hint">One vibration means OpenHabits received the scan. Check the notification for the result.</p>
+            </div>
             <div class="grid">
               <div id="qrDirectGroup" class="qr-fields" hidden>
                 <label><input id="qrDirect" type="checkbox"> Log directly without showing Scriptable</label>
@@ -92,6 +96,7 @@
                   <option value="toggle">Toggle</option>
                   <option value="start">Start</option>
                   <option value="stop">Stop</option>
+                  <option value="start_overwrite">Restart and discard the active interval</option>
                 </select>
               </div>
             </div>
@@ -99,7 +104,7 @@
           <div id="qrNameGroup" class="qr-fields" hidden>
             <label for="qrShortcutName">Shortcut name</label>
             <input id="qrShortcutName" type="text" autocomplete="off" placeholder="Log Meditation">
-            <p class="field-hint">Enter the name exactly as it appears in Apple Shortcuts.</p>
+            <p class="field-hint">Enter the name exactly as it appears in Apple Shortcuts. That shortcut controls vibration.</p>
           </div>
           <div class="row gap">
             <button id="qrGenerateBtn" type="button" disabled>Generate QR Code</button>

@@ -2,6 +2,7 @@
 import argparse
 import json
 import plistlib
+import re
 import uuid
 from pathlib import Path
 
@@ -18,7 +19,9 @@ def bundle(name):
                               f'const LOGGER_SCRIPT = "{name} Logger";')
     logger = logger.replace("const LAUNCHER = 'OpenHabits';", f"const LAUNCHER = '{name}';")
     if name == "OpenHabits Test":
-        logger = logger.replace("'loggerTimers.json'", "'loggerTimersTest.json'")
+        for filename in ("timerStates", "loggerTimers"):
+            runtime = runtime.replace(filename + ".json", filename + "Test.json")
+            logger = logger.replace(filename + ".json", filename + "Test.json")
     scripts = {name + " Runtime.js": runtime, name + " Logger.js": logger}
     if name == "OpenHabits":
         scripts["lockouts.js"] = (ROOT / "lockouts.js").read_text()
@@ -53,13 +56,14 @@ def fields(items):
         for k, v in items.items()]}}
 
 
-def workflow(test=False):
+def workflow(test=False, timer_id=None):
     name = "OpenHabits Test" if test else "OpenHabits"
+    workflow_name = name if timer_id is None else "Toggle Timer Template" + (" Test" if test else "")
     actions = []
     groups = []
 
     def uid(label):
-        return str(uuid.uuid5(uuid.NAMESPACE_URL, name + "/" + str(len(actions)) + "/" + label)).upper()
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, workflow_name + "/" + str(len(actions)) + "/" + label)).upper()
 
     def add(action, output="", **kwargs):
         ident = "is.workflow.actions." + action if not action.startswith("dk.") else action
@@ -113,6 +117,36 @@ def workflow(test=False):
                 dict(op=stage + "_response", context=context, response=raw)))
             setvar("State", run(stage + "Result", req))
 
+    def finish():
+        assert not groups
+        return dict(WFWorkflowActions=actions, WFWorkflowClientVersion="4610",
+                    WFWorkflowHasOutputFallback=False, WFWorkflowHasShortcutInputVariables=True,
+                    WFWorkflowMinimumClientVersion=3010, WFWorkflowMinimumClientVersionString="3010",
+                    WFQuickActionSurfaces=[], WFWorkflowTypes=["WFWorkflowTypeShowInSearch"],
+                    WFWorkflowInputContentItemClasses=["WFStringContentItem", "WFDictionaryContentItem"],
+                    WFWorkflowOutputContentItemClasses=["WFDictionaryContentItem"],
+                    WFWorkflowIcon=dict(WFWorkflowIconGlyphNumber=59649, WFWorkflowIconStartColor=463140863))
+
+
+    if timer_id is not None:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", timer_id):
+            raise ValueError("Choose a valid timer menu item ID")
+        # The user only edits the first Text action. Never interpolate raw
+        # Shortcut Input into a JSON string or use it as the target name.
+        item = add("gettext", "TimerMenuID", WFTextActionText=timer_id)
+        receiver = add("gettext", "Receiver", WFTextActionText=name)
+        command = add("gettext", "TimerInput", WFTextActionText=inline({"Type": "ExtensionInput"}, "String"))
+        setvar("Command", add("gettext", "DefaultCommand", WFTextActionText="toggle"))
+        when(command, 5, "")
+        setvar("Command", command)
+        end()
+        payload = add("dictionary", "TimerRequest", WFItems=fields(
+            dict(action="timer", id=item, command=token("Command"))))
+        result = add("runworkflow", "TimerResult", WFInput=attachment(payload, "String"), WFShowWorkflow=False,
+                     WFWorkflow=attachment(receiver), WFWorkflowName=attachment(receiver))
+        add("output", WFOutput=inline(result, "Dictionary"))
+        return finish()
+
     # Only a manual launch or the explicit settings command enters setup.
     incoming = {"Type": "ExtensionInput"}
     raw = add("gettext", "InputText", WFTextActionText=inline(incoming, "String"))
@@ -144,15 +178,28 @@ def workflow(test=False):
     end()
 
     setvar("State", run("Prepared", "Request"))
+    when(value("vibrate"))
+    add("vibrate")
+    end()
     route = value("route")
     when(route, text="menu")
     add("openurl", WFInput=inline(value("menuURL"), "String"))
     add("exit")
     end()
-    when(route, text="record")
-    when(value("vibrate"))
-    add("vibrate")
+    hook = value("timerHook")
+    when(hook, 5, "")
+    available = add("getmyworkflows", "HookShortcuts")
+    available["Aggrandizements"] = [dict(PropertyName="Name", Type="WFPropertyVariableAggrandizement")]
+    when(available, 99, inline(hook, "String"))
+    details = value("timerInput")
+    add("runworkflow", WFInput=attachment(details, "String"), WFShowWorkflow=False,
+        WFWorkflow=attachment(hook), WFWorkflowName=attachment(hook))
+    add("conditional", WFControlFlowMode=1, GroupingIdentifier=groups[-1])
+    add("notification", WFNotificationActionBody=inline(hook, "String", "Missing timer shortcut: "),
+        WFNotificationActionSound=False)
     end()
+    end()
+    when(route, text="record")
     post("record")
     end()
     when(value("needsSnapshot"))
@@ -177,21 +224,15 @@ def workflow(test=False):
     post("notion")
     end()
     add("output", WFOutput=inline(value("result"), "Dictionary"))
-    assert not groups
-    return dict(WFWorkflowActions=actions, WFWorkflowClientVersion="4610",
-                WFWorkflowHasOutputFallback=False, WFWorkflowHasShortcutInputVariables=True,
-                WFWorkflowMinimumClientVersion=3010, WFWorkflowMinimumClientVersionString="3010",
-                WFQuickActionSurfaces=[], WFWorkflowTypes=["WFWorkflowTypeShowInSearch"],
-                WFWorkflowInputContentItemClasses=["WFStringContentItem", "WFDictionaryContentItem"],
-                WFWorkflowOutputContentItemClasses=["WFDictionaryContentItem"],
-                WFWorkflowIcon=dict(WFWorkflowIconGlyphNumber=59649, WFWorkflowIconStartColor=463140863))
+    return finish()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path, help="Unsigned source .shortcut file")
     parser.add_argument("--test", action="store_true", help="Use a separate test launcher and scripts")
+    parser.add_argument("--timer-id", help="Build the optional Toggle Timer Template for this menu item ID")
     args = parser.parse_args()
-    result = workflow(args.test)
+    result = workflow(args.test, args.timer_id)
     args.output.write_bytes(plistlib.dumps(result, fmt=plistlib.FMT_BINARY))
     print(f'Built {len(result["WFWorkflowActions"])} action records in {args.output}')

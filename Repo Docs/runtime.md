@@ -1,14 +1,15 @@
-# OpenHabits Runtime 2.0.0
+# OpenHabits Runtime 2.1.0
 
 ## Responsibility boundary
 
-[OpenHabits](shortcut-actions/OpenHabits.md) provides the native setup prompts, vibration, HTTP requests, notifications, optional Calendar Alarm Engine call and final output. The build embeds the managed Scriptable files so setup needs no repository download. **OpenHabits Logger** owns the foreground menu, local form, timer state and callbacks. **OpenHabits Runtime** handles request parsing, local files, recording acknowledgments, cache policy and feedback. **lockouts** evaluates rules without file, network or calendar access.
+[OpenHabits](shortcut-actions/OpenHabits.md) provides the native setup prompts, vibration, HTTP requests, notifications, optional Calendar Alarm Engine call and final output. The build embeds the managed Scriptable files so setup needs no repository download. **OpenHabits Logger** owns the foreground menu, local form, timer display and callbacks. **OpenHabits Runtime** handles request parsing, local files, timer changes, recording acknowledgments, cache policy and feedback. **lockouts** evaluates rules without file, network or calendar access.
 
 ### Unified shortcut requests
 
 The shortcut wraps input as `{op:"begin",input:...}`. Only native actions construct the internal `configure`, `record_response` and `snapshot_response` dictionaries. Shortcuts receives a dictionary describing the next step and passes the opaque `context` string back unchanged with each reply. Use the URL and JSON body from the current step. Keep request bodies and internal state private.
 
-- `menu` opens a Scriptable URL and ends the native run. A menu log starts a separate call with the complete batch and a vibration flag. A timer stop awaits its recording response.
+- `menu` opens a Scriptable URL and ends the native run. A menu log starts a separate call with the complete batch and a vibration flag. A QR command can request one vibration before opening the logger. Its form submission then skips vibration. A plain direct array and ordinary external commands are silent.
+- `timer` input resolves a synced timer item and uses the normal `record` or completion path. It never opens the logger. Native Shortcuts runs optional hooks from the configured item before sending a recording.
 - `record` sends `record_metric_iOS`. Runtime validates each ID, patches confirmed values or requests a full snapshot, and prepares notifications and optional Notion work. It retains the original result including `completionScope` for Calendar Alarms.
 - `sync` requests `config_snapshot` when permitted by the refresh throttle. A settings change verifies the candidate connection before changing the stored settings.
 - Return only `result`. A background refresh returns numeric `cacheOK`. A recording returns the first server response. A network failure can stop Shortcuts before any callback, so never repeat an additive write automatically.
@@ -135,16 +136,12 @@ stale completion. Cache refresh itself does not invoke the Calendar Alarm Engine
 
 ## Timer acknowledgement
 
-The optional `timer_ack` command keeps the rebuilt timer's native action count
-small. Start/stop, optional device actions, and the OpenHabits HTTP request stay native.
-The command accepts a Dictionary or JSON recording response; only `ok: true` and
-this metric's `written`/`late_overwritten` entry without errors authorize clearing.
-Failures leave pending duration untouched. On acknowledgement it reads current
-state and subtracts the submitted seconds, preserving other timers, newly added
-time, the current start timestamp, and fractional seconds not submitted. It does
-not retry recording, fetch cache, or wait for iCloud. Concurrent file writes are
-still not transactional. This timer flow requires Scriptable; plain Insights and
-metric logging remain native.
+The [timer template](shortcut-actions/Toggle%20Timer%20Template.md), direct commands and the logger send the same timer requests. Runtime resolves each Menu Item ID to a configured duration metric. Caller input cannot supply a hook or override the target metric.
+
+- `timerStates.json` uses metric-prefixed `_startTime` (RFC 2822 or the text `null`) and `_pendingSeconds` keys. When neither key exists, Runtime can read an earlier menu interval from `loggerTimers.json`. New writes go to the shared file. Test builds use `timerStatesTest.json` and `loggerTimersTest.json`.
+- Starting stores the start time. Stopping saves elapsed seconds before any hook or request. A new submission also saves its amount and a ticket under `_openHabitsReceipt`. Runtime passes those values through the recording context. It requires a matching ticket and amount, `ok: true` and exactly one matching, error-free `written` or `late_overwritten` result. It subtracts only the confirmed amount and preserves the current start time, other timers and any remaining seconds.
+- A timeout, malformed reply, `kept_first` or stale acknowledgement cannot clear the stopped interval. Further stops accumulate locally until the user reviews the Sheet. Review can confirm the previously submitted amount or send missing time. A stale review or a review while running is rejected. There is no automatic retry.
+- Installed older native timers may still send `timer_ack` with the original List contract. The new template delegates storage and recording to OpenHabits. Concurrent iCloud file writes are not transactional.
 
 ## Installation and verification
 

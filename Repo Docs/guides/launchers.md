@@ -6,12 +6,13 @@ Use **OpenHabits** once on an unlocked phone before setting up other launchers. 
 
 Open **QR Code Generator (Optional)** below **3. Finish and Copy** in the Config Editor.
 
-1. Choose **Run an OpenHabits menu item**. Select the item by name, including any marked hidden. Timers offer **Toggle**, **Start** and **Stop**. Use **Launch a shortcut by name** to run another installed shortcut instead.
+1. Choose **Run an OpenHabits menu item**. Select the item by name, including any marked hidden. Timers offer **Toggle**, **Start**, **Stop** and **Restart and discard the active interval**. The last choice replaces an unfinished start time. Use it only at a known session boundary. Use **Launch a shortcut by name** to run another installed shortcut instead.
 2. For an item containing only timestamps, completions or fixed values, you can choose **Log directly without showing Scriptable**. This embeds the whole batch in the code and avoids opening the foreground Scriptable form. OpenHabits still uses its background Runtime. iOS may require unlocking or confirmation.
-3. For the test build, open **Launch details** and enter **OpenHabits Test**. Leave this blank for the release build.
-4. Choose **Generate QR Code**, then **Download PNG**. Test a scan on the intended phone before printing. A successful log affects the connected Sheet.
+3. **Vibrate on scan** is on by default for OpenHabits logs, timers and configured shortcut items, including direct logs. Turn it off for a quiet code. The vibration signals receipt, even if a form still needs input or a later write fails. Sync and Settings skip vibration. Shortcuts launched by name manage their own feedback.
+4. For the test build, open **Launch details** and enter **OpenHabits Test**. Leave this blank for the release build.
+5. Choose **Generate QR Code**, then **Download PNG**. Test a scan on the intended phone before printing. A successful log affects the connected Sheet.
 
-A normal code stores the menu item ID and type. It follows edits to the item after sync, including hiding, relabeling and reordering. Regenerate it if you change the ID, type or receiver. Direct codes contain the actual metric IDs and values, so regenerate them when the fields or values change. Anyone with the code can read its input. Keep credentials and private data out of printed codes.
+A normal code stores the menu item ID and type. It follows edits to the item after sync, including hiding, relabeling and reordering. Regenerate the code if you change the ID, type, receiver, timer command or vibration preference. Previously printed codes do not gain vibration automatically. Direct codes contain the actual metric IDs and values, so regenerate them when the fields or values change. Anyone with the code can read its input. Keep credentials and private data out of printed codes.
 
 ## NFC tags
 
@@ -23,7 +24,7 @@ An NFC tag is an automation trigger. Create a shortcut that supplies the input b
 
 ## Home Screen, widgets, and Siri
 
-Add **OpenHabits** for the full menu. Add the small shortcut from step 2 for a specific item. An item that asks for input still requires a person to answer.
+Add **OpenHabits** for the full menu. Add the small shortcut from step 2 for a specific item. For one icon that toggles a timer and also accepts explicit start and stop commands, use the [optional timer template](timers.md#optional-native-timer-template). An item that asks for input still requires a person to answer.
 
 ## Other automations
 

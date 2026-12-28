@@ -35,7 +35,7 @@ After changing scripts or scopes, make a fresh private copy and verify its **Ove
 
 Build [OpenHabits](../Repo%20Docs/shortcut-actions/OpenHabits.md) without the test flag. Confirm the starter menu contains the water group and work timer. Test on an unlocked phone, then verify no credentials or private app selections are embedded. Only share a release copy prepared for distribution. Keep personal signatures out of the repository.
 
-Publish **Locked** and **Allowed** separately for app protection. Locked's cache call must send `fetch_new_cache` to OpenHabits. Verify compatibility before advertising an iOS version. Separate logger and timer templates are optional examples.
+Publish **Locked** and **Allowed** separately for app protection. Locked's cache call must send `fetch_new_cache` to OpenHabits. Verify compatibility before advertising an iOS version. The fourth shortcut is the optional [Toggle Timer Template](../Repo%20Docs/shortcut-actions/Toggle%20Timer%20Template.md). Set the first Text to `work` and confirm it toggles the same timer as the starter menu. Keep the [metric logger](../Repo%20Docs/shortcut-actions/Metric%28s%29%20Logger%20Template.md) as an example people can build themselves.
 
 ## Publish and verify
 

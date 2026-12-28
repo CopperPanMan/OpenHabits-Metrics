@@ -15,7 +15,7 @@
     return PREFIX + encodeURIComponent(name);
   }
 
-  function buildDirectUrl(metricText, shortcutName) {
+  function buildDirectUrl(metricText, shortcutName, vibrate = false) {
     const text = String(metricText || '').trim();
     if (!text) throw new Error('Paste the shortcut-ready metric text first.');
     if (/<[^<>]*provided[\s_]input[^<>]*>/i.test(text)) {
@@ -29,17 +29,22 @@
       typeof entry[0] !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(entry[0]) ||
       (entry.length === 2 && typeof entry[1] !== 'string' && !(typeof entry[1] === 'number' && Number.isFinite(entry[1])))
     )) throw new Error('Use a list of metric entries: ["metric_id"] or ["metric_id", value], with a number or quoted text value.');
-    return buildShortcutUrl(shortcutName || 'OpenHabits') + '&input=text&text=' + encodeURIComponent(text);
+    const payload = vibrate ? JSON.stringify({action:'submit', entries, vibrate:true}) : text;
+    return buildShortcutUrl(shortcutName || 'OpenHabits') + '&input=text&text=' + encodeURIComponent(payload);
   }
 
-  function loggerCommandText({ action, id }, command) {
+  function loggerCommandText({ action, id }, command, vibrate = false) {
     if (action === 'sync' || action === 'settings') return JSON.stringify({ action });
     if (!['log', 'shortcut', 'timer'].includes(action) || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(id || '')) {
       throw new Error('Choose a valid menu item.');
     }
-    if (action !== 'timer') return JSON.stringify({ action, id });
-    if (!['toggle', 'start', 'stop'].includes(command)) throw new Error('Choose a timer action.');
-    return JSON.stringify({ action, id, command });
+    const payload = {action, id};
+    if (action === 'timer') {
+      if (!['toggle', 'start', 'stop', 'start_overwrite'].includes(command)) throw new Error('Choose a timer action.');
+      payload.command = command;
+    }
+    if (vibrate) payload.vibrate = true;
+    return JSON.stringify(payload);
   }
 
   function needsInput(metric) {
@@ -99,6 +104,8 @@
     const loggerName = document.getElementById('qrLoggerName');
     const menuSelect = document.getElementById('qrMenuItem');
     const timerCommand = document.getElementById('qrTimerCommand');
+    const vibrate = document.getElementById('qrVibrate');
+    const vibrationGroup = document.getElementById('qrVibrateGroup');
     const menuItems = new Map();
 
     function addOption(parent, label, value) {
@@ -110,6 +117,7 @@
 
     function updateMenuSelection() {
       const item = menuItems.get(menuSelect.value);
+      vibrationGroup.hidden = modeInput.value !== 'logger' || !['log','timer','shortcut'].includes(item?.action);
       directGroup.hidden = !item?.directEntries?.length || modeInput.value !== 'logger';
       if (directGroup.hidden) direct.checked = false;
       document.getElementById('qrTimerGroup').hidden = item?.action !== 'timer';
@@ -144,8 +152,8 @@
         menuItems.set(item.id, item);
         addOption(menuSelect, label, item.id);
         if (item.action === 'timer') {
-          for (const command of ['start', 'stop', 'toggle']) {
-            addOption(loggerCommand, label + ' — ' + command, loggerCommandText(item, command));
+          for (const command of ['start', 'stop', 'toggle', 'start_overwrite']) {
+            addOption(loggerCommand, label + ' — ' + (command === 'start_overwrite' ? 'restart (discard active interval)' : command), loggerCommandText(item, command));
           }
         } else addOption(loggerCommand, label, loggerCommandText(item));
       }
@@ -193,6 +201,7 @@
         loggerStatus.textContent = 'Copy the selected command manually.';
       }
     });
+    vibrate.addEventListener('change', clearQr);
     direct.addEventListener('change', clearQr);
     menuSelect.addEventListener('change', () => {
       direct.checked = false;
@@ -343,9 +352,9 @@
           const item = menuItems.get(menuSelect.value);
           if (!item) throw new Error('Choose a menu item first.');
           if (direct.checked && item.directEntries?.length) {
-            url = buildDirectUrl(JSON.stringify(item.directEntries), shortcutName);
+            url = buildDirectUrl(JSON.stringify(item.directEntries), shortcutName, vibrate.checked);
           } else {
-            url += '&input=text&text=' + encodeURIComponent(loggerCommandText(item, timerCommand.value));
+            url += '&input=text&text=' + encodeURIComponent(loggerCommandText(item, timerCommand.value, vibrate.checked));
           }
           label = item.title + (item.action === 'timer' ? ' — ' + timerCommand.value : '');
         } else nameInput.value = shortcutName;

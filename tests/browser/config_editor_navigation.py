@@ -502,7 +502,7 @@ def check_folders_and_qr(page):
         url = page.locator('#qrLaunchUrl').input_value()
         query = parse_qs(urlsplit(url).query)
         assert query['name'] == ['OpenHabits'] and query['input'] == ['text']
-        payload = {'action': action, 'id': item_id}
+        payload = {'action': action, 'id': item_id, 'vibrate': True}
         if action == 'timer':
             payload['command'] = 'stop'
         assert json.loads(query['text'][0]) == payload
@@ -527,6 +527,11 @@ def check_folders_and_qr(page):
     page.locator('#qrGenerateBtn').click()
     query = parse_qs(urlsplit(page.locator('#qrLaunchUrl').input_value()).query)
     assert query['name'] == ['OpenHabits']
+    assert json.loads(query['text'][0]) == {'action':'submit', 'entries':[['plan'],['water',2]], 'vibrate':True}
+    page.locator('#qrVibrate').uncheck()
+    expect(page.locator('#qrDownloadBtn')).to_be_disabled()
+    page.locator('#qrGenerateBtn').click()
+    query = parse_qs(urlsplit(page.locator('#qrLaunchUrl').input_value()).query)
     assert json.loads(query['text'][0]) == [['plan'], ['water', 2]]
     load(exported)
     expect(page.locator('#advancedTools')).to_have_js_property('open', False)

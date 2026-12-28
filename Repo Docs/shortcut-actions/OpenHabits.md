@@ -6,11 +6,15 @@ One shortcut provides connection settings, sync, the Scriptable menu, direct met
 
 Use a Mac with Shortcuts, Python 3 and iCloud sync enabled. The workflow uses Scriptable's iOS 27 **Run Script** action. Install Scriptable and [create its Shortcuts bookmark](../setup.md#prepare-scriptable) on the iPhone. The menu and vibration need phone testing.
 
-**Side-by-side test**. Double-click [Install-OpenHabits-Test.command](../../tools/Install-OpenHabits-Test.command) in Finder. It builds **OpenHabits Test**, checks the property list, signs it with Apple's private sharing mode and opens the signed file in Shortcuts. Review and add it. Keep signed files private because they can include contact information. No credentials are embedded in the source.
+**Side-by-side test** Double-click [Install-OpenHabits-Test.command](../../tools/Install-OpenHabits-Test.command) in Finder. It builds **OpenHabits Test**, checks the property list, signs it with Apple's private sharing mode and opens the signed file in Shortcuts. Review and add it. Keep signed files private because they can include contact information. No credentials are embedded in the source.
 
-Run **OpenHabits Test** with no input on the phone first. Keep that exact name. It installs **OpenHabits Test Runtime** and **OpenHabits Test Logger**, uses `loggerTimersTest.json`, and leaves the installed production scripts alone. It shares `settings.json`, `lockoutCache.json` and the live Sheet. Changing Settings changes the shared connection. A successful recording is real. Avoid overlapping production and test timers. To undo the test, remove only the test shortcut, test scripts and test timer file after resolving any pending time.
+If the shortcut is already installed, choose **Replace** for **OpenHabits Test** only. A numbered duplicate would call back to the old shortcut. The installer also prepares the optional **Toggle Timer Test** for the `work` menu item. Open its signed copy in Finder after importing the main test shortcut.
 
-**Standard build**. From the repository root, use a new directory for each build. The private copy is for personal installation. Review the shortcut before sharing a separate release through iCloud.
+Run **OpenHabits Test** with no input on the phone first. Keep that exact name. It installs **OpenHabits Test Runtime** and **OpenHabits Test Logger**, uses `timerStatesTest.json` (with `loggerTimersTest.json` as the previous test state), and leaves the installed production scripts alone. It shares `settings.json`, `lockoutCache.json` and the live Sheet. Changing Settings changes the shared connection. A successful recording is real. Avoid overlapping production and test timers. To undo the test, remove only the test shortcuts, test scripts and test timer file after resolving any pending time.
+
+### Standard build
+
+From the repository root, use a new directory for each build. The private copy is for personal installation. Review the shortcut before sharing a separate release through iCloud.
 
 ```sh
 build="$(mktemp -d)"
@@ -57,61 +61,75 @@ Each row corresponds to one serialized action including **End If**. Names in bac
 | 26 | Run Script | `Request` | `PreparedRaw` |
 | 27 | Get Dictionary from Input | `PreparedRaw` | `Prepared` |
 | 28 | Set Variable | `Prepared` | `State` |
-| 29 | Get Dictionary Value | `route` from `State` | `route` |
-| 30 | If | `route` is `menu` | |
-| 31 | Get Dictionary Value | `menuURL` from `State` | `menuURL` |
-| 32 | Open URLs | `menuURL` | |
-| 33 | Stop This Shortcut | Foreground logger takes over | |
-| 34 | End If | | |
-| 35 | If | `route` is `record` | |
-| 36 | Get Dictionary Value | `vibrate` from `State` | `vibrate` |
-| 37 | If | `vibrate` is true | |
-| 38 | Vibrate Device | Once on a menu log or Save | |
-| 39 | End If | | |
-| 40 | Get Dictionary Value | `url` from `State` | `recordURL` |
-| 41 | Get Dictionary Value | `recordBody` from `State` | `recordBody` |
-| 42 | Get Contents of URL | `recordURL` with `recordBody` | `recordReply` |
-| 43 | Text | `recordReply` | `recordText` |
-| 44 | Get Dictionary Value | `context` from `State` | `recordContext` |
-| 45 | Dictionary | `op` = `record_response`, `context` = `recordContext`, `response` = `recordText` | `recordRequest` |
-| 46 | Run Script | `recordRequest` | `recordResultRaw` |
-| 47 | Get Dictionary from Input | `recordResultRaw` | `recordResult` |
-| 48 | Set Variable | `recordResult` | `State` |
-| 49 | End If | | |
-| 50 | Get Dictionary Value | `needsSnapshot` from `State` | `needsSnapshot` |
-| 51 | If | `needsSnapshot` is true | |
-| 52 | Get Dictionary Value | `url` from `State` | `snapshotURL` |
-| 53 | Get Dictionary Value | `snapshotBody` from `State` | `snapshotBody` |
-| 54 | Get Contents of URL | `snapshotURL` with `snapshotBody` | `snapshotReply` |
-| 55 | Text | `snapshotReply` | `snapshotText` |
-| 56 | Get Dictionary Value | `context` from `State` | `snapshotContext` |
-| 57 | Dictionary | `op` = `snapshot_response`, `context` = `snapshotContext`, `response` = `snapshotText` | `snapshotRequest` |
-| 58 | Run Script | `snapshotRequest` | `snapshotResultRaw` |
-| 59 | Get Dictionary from Input | `snapshotResultRaw` | `snapshotResult` |
-| 60 | Set Variable | `snapshotResult` | `State` |
-| 61 | End If | | |
-| 62 | Get Dictionary Value | `runCalendarCleanup` from `State` | `runCalendarCleanup` |
-| 63 | If | `runCalendarCleanup` is true | |
-| 64 | Get My Shortcuts | Use their names for the check below | `Installed` |
-| 65 | Text | `Calendar Alarm Engine` | `EngineName` |
-| 66 | If | `Installed` names contain `EngineName` | |
-| 67 | Get Dictionary Value | `recordResponse` from `State` | `recordResponse` |
-| 68 | Run Shortcut | `EngineName` with `recordResponse` as a dictionary | |
-| 69 | End If | | |
-| 70 | End If | | |
-| 71 | Get Dictionary Value | `notification` from `State` | `notification` |
-| 72 | Text | `notification` | `Notice` |
-| 73 | If | `Notice` is not an empty text value | |
-| 74 | Show Notification | `Notice` with sound off | |
-| 75 | End If | | |
-| 76 | Get Dictionary Value | `updateNotion` from `State` | `updateNotion` |
-| 77 | If | `updateNotion` is true | |
-| 78 | Get Dictionary Value | `url` from `State` | `notionURL` |
-| 79 | Get Dictionary Value | `notionBody` from `State` | `notionBody` |
-| 80 | Get Contents of URL | `notionURL` with `notionBody` | `notionReply` |
-| 81 | End If | | |
-| 82 | Get Dictionary Value | `result` from `State` | `result` |
-| 83 | Stop and Output | `result` as a dictionary. If nowhere to output, do nothing | |
+| 29 | Get Dictionary Value | `vibrate` from `State` | `vibrate` |
+| 30 | If | `vibrate` is true | |
+| 31 | Vibrate Device | Once on a menu log, Save or opted-in QR scan, before opening a form or sending a recording | |
+| 32 | End If | | |
+| 33 | Get Dictionary Value | `route` from `State` | `route` |
+| 34 | If | `route` is `menu` | |
+| 35 | Get Dictionary Value | `menuURL` from `State` | `menuURL` |
+| 36 | Open URLs | `menuURL` | |
+| 37 | Stop This Shortcut | Foreground logger takes over | |
+| 38 | End If | | |
+| 39 | Get Dictionary Value | `timerHook` from `State` | `timerHook` |
+| 40 | If | `timerHook` is not empty | |
+| 41 | Get My Shortcuts | Use the names | `HookShortcuts` |
+| 42 | If | `HookShortcuts` names contain `timerHook` | |
+| 43 | Get Dictionary Value | `timerInput` from `State` | `timerInput` |
+| 44 | Run Shortcut | `timerHook` with `timerInput` as JSON text | |
+| 45 | Otherwise | | |
+| 46 | Show Notification | Missing timer shortcut and its name. Sound off | |
+| 47 | End If | | |
+| 48 | End If | | |
+| 49 | If | `route` is `record` | |
+| 50 | Get Dictionary Value | `url` from `State` | `recordURL` |
+| 51 | Get Dictionary Value | `recordBody` from `State` | `recordBody` |
+| 52 | Get Contents of URL | `recordURL` with `recordBody` | `recordReply` |
+| 53 | Text | `recordReply` | `recordText` |
+| 54 | Get Dictionary Value | `context` from `State` | `recordContext` |
+| 55 | Dictionary | `op` = `record_response`, `context` = `recordContext`, `response` = `recordText` | `recordRequest` |
+| 56 | Run Script | `recordRequest` | `recordResultRaw` |
+| 57 | Get Dictionary from Input | `recordResultRaw` | `recordResult` |
+| 58 | Set Variable | `recordResult` | `State` |
+| 59 | End If | | |
+| 60 | Get Dictionary Value | `needsSnapshot` from `State` | `needsSnapshot` |
+| 61 | If | `needsSnapshot` is true | |
+| 62 | Get Dictionary Value | `url` from `State` | `snapshotURL` |
+| 63 | Get Dictionary Value | `snapshotBody` from `State` | `snapshotBody` |
+| 64 | Get Contents of URL | `snapshotURL` with `snapshotBody` | `snapshotReply` |
+| 65 | Text | `snapshotReply` | `snapshotText` |
+| 66 | Get Dictionary Value | `context` from `State` | `snapshotContext` |
+| 67 | Dictionary | `op` = `snapshot_response`, `context` = `snapshotContext`, `response` = `snapshotText` | `snapshotRequest` |
+| 68 | Run Script | `snapshotRequest` | `snapshotResultRaw` |
+| 69 | Get Dictionary from Input | `snapshotResultRaw` | `snapshotResult` |
+| 70 | Set Variable | `snapshotResult` | `State` |
+| 71 | End If | | |
+| 72 | Get Dictionary Value | `runCalendarCleanup` from `State` | `runCalendarCleanup` |
+| 73 | If | `runCalendarCleanup` is true | |
+| 74 | Get My Shortcuts | Use their names for the check below | `Installed` |
+| 75 | Text | `Calendar Alarm Engine` | `EngineName` |
+| 76 | If | `Installed` names contain `EngineName` | |
+| 77 | Get Dictionary Value | `recordResponse` from `State` | `recordResponse` |
+| 78 | Run Shortcut | `EngineName` with `recordResponse` as a dictionary | |
+| 79 | End If | | |
+| 80 | End If | | |
+| 81 | Get Dictionary Value | `notification` from `State` | `notification` |
+| 82 | Text | `notification` | `Notice` |
+| 83 | If | `Notice` is not an empty text value | |
+| 84 | Show Notification | `Notice` with sound off | |
+| 85 | End If | | |
+| 86 | Get Dictionary Value | `updateNotion` from `State` | `updateNotion` |
+| 87 | If | `updateNotion` is true | |
+| 88 | Get Dictionary Value | `url` from `State` | `notionURL` |
+| 89 | Get Dictionary Value | `notionBody` from `State` | `notionBody` |
+| 90 | Get Contents of URL | `notionURL` with `notionBody` | `notionReply` |
+| 91 | End If | | |
+| 92 | Get Dictionary Value | `result` from `State` | `result` |
+| 93 | Stop and Output | `result` as a dictionary. If nowhere to output, do nothing | |
+
+## Timer behavior
+
+[Toggle Timer Template](Toggle%20Timer%20Template.md), QR codes and the foreground menu all send the same timer command. Runtime resolves the menu item locally, saves the transition and returns an optional configured hook for native execution. A start, an explicit no-op or a stop with uncertain prior time skips HTTP. A normal stop saves the interval before the hook and only clears it after a matching acknowledgment. Direct commands stay in Shortcuts unless a hook itself opens an app.
 
 ## What to verify on iPhone
 
@@ -119,5 +137,6 @@ Each row corresponds to one serialized action including **End If**. Names in bac
 2. Confirm **Sync OpenHabits** fetches a fresh snapshot, including hidden entries. Call `fetch_new_cache` from a custom shortcut and inspect numeric `cacheOK`. Neither refresh should call Calendar Alarm Engine.
 3. Test a direct log and a group with a prompt. Check for one batch per Save. Use a test Sheet for repeatable checks. Confirm a timer start makes no recording and stopping retains time until confirmation.
 4. With integrations enabled, inspect the original response and completion cleanup. Confirm any Notion update preserves the recording result. A failed native network action may end the shortcut early. Check the Sheet before retrying.
+5. Use **Toggle Timer Test** to start the `work` timer, then stop it from **OpenHabits Test**. Check that only the test timer changed. Try an enabled and a silent timer QR code and a direct fixed-value QR code. Verify one vibration on enabled scans and none for an ordinary automation.
 
 For an upgrade, change existing **Run Shortcut → Insights** logging targets to **OpenHabits**. Replace background **Update Lockout Cache** calls with **OpenHabits** plus `fetch_new_cache`. A bare run now opens the menu. Keep previous helpers until every calling shortcut and automation has moved. No separate vibration shortcut is required.

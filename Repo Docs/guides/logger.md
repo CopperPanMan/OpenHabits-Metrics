@@ -24,7 +24,7 @@ Open **Floss** in Logger Menu. Keep its timestamp first. Choose **Add another me
 
 ### Timers
 
-Use an additive duration for accumulating multiple sessions. Timer items for the same duration reference the same logger timer. Different durations run independently. The logger keeps its own `loggerTimers.json` beside the lockout cache. Existing timers continue using `timerStates.json`. Start and stop through the same interface. Timing the same activity in both can double-count it. Use **Run Shortcut** to put an existing timer with custom actions on this menu.
+Use an additive duration to accumulate sessions. The menu, QR codes and [dedicated timer icons](timers.md) share state by duration metric. You can start a session from the icon and stop it from the menu. Different duration metrics run independently. Direct timer commands skip the foreground menu. A hidden timer still accepts commands.
 
 An optional **On start** or **On stop** shortcut receives JSON text about the current interval only. For example, a stop passes the following data.
 

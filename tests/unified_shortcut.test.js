@@ -106,9 +106,9 @@ test('partial batch preserves completionScope and timer acknowledgement after fa
   assert.equal(final.updateNotion,true);
   assert.equal(final.recordBody,undefined);
 });
-function generate(test) {
+function generate(test, template=false) {
   return JSON.parse(execFileSync('python3',['-B','-c',
-    'import json,tools.build_shortcut as b; print(json.dumps(b.workflow('+ (test?'True':'False')+')))'],
+    'import json,tools.build_shortcut as b; print(json.dumps(b.workflow('+ (test?'True':'False')+(template?', "work"':'')+')))'],
     {cwd:path.join(__dirname,'..'),encoding:'utf8'}));
 }
 for(const testing of [false,true])test('generated native workflow has valid bindings and self-contained bootstrap, test='+testing,async()=>{
@@ -148,7 +148,12 @@ for(const testing of [false,true])test('generated native workflow has valid bind
   assert.equal(writes.length,testing?2:3);
   assert.ok(files['/Scripts/'+name+' Logger.js'].includes("const LAUNCHER = '"+name+"'"));
   assert.ok(files['/Scripts/'+name+' Runtime.js'].includes('const LOGGER_SCRIPT = "'+name+' Logger"'));
-  if (testing) assert.match(files['/Scripts/'+name+' Logger.js'],/loggerTimersTest\.json/);
+  if (testing) for (const suffix of [' Logger.js',' Runtime.js']) {
+    const script = files['/Scripts/'+name+suffix];
+    assert.match(script,/loggerTimersTest\.json/);
+    assert.match(script,/timerStatesTest\.json/);
+    assert.doesNotMatch(script,/\b(?:timerStates|loggerTimers)\.json/);
+  }
   files['/Shortcuts/OpenHabits/OpenHabits Metrics/settings.json']=JSON.stringify(credentials);
   await install();assert.equal(output.needsSetup,false);
   assert.equal(writes.length,testing?2:3);
@@ -162,7 +167,7 @@ test('generated workflow routes setup, foreground, sync, logging and hooks witho
   const f = server(), d = device({'settings.json':null});
   const installed = 'Calendar Alarm Engine';
   const text = value => typeof value === 'object' ? JSON.stringify(value) : String(value ?? '');
-  async function run(input) {
+  async function run(input, flow=actions) {
     const effects = [], vars = {}, outputs = new Map(), active = [true];
     function read(token) {
       if (typeof token === 'string') return token;
@@ -179,8 +184,13 @@ test('generated workflow routes setup, foreground, sync, logging and hooks witho
       const refs = Object.values(v.attachmentsByRange || {});
       return v.string.replace(/\ufffc/g,()=>text(read(refs.shift())));
     }
-    for (const {WFWorkflowActionIdentifier:id,WFWorkflowActionParameters:p} of actions) {
+    for (const {WFWorkflowActionIdentifier:id,WFWorkflowActionParameters:p} of flow) {
       if (p.WFControlFlowMode === 2) { active.pop(); continue; }
+      if (p.WFControlFlowMode === 1) {
+        const taken = active.pop();
+        active.push(!taken && active.at(-1));
+        continue;
+      }
       if (!active.at(-1)) {
         if (p.WFControlFlowMode === 0) active.push(false);
         continue;
@@ -219,6 +229,10 @@ test('generated workflow routes setup, foreground, sync, logging and hooks witho
           effects.push(body.key);
           if(body.key==='update_metric_notion') value={ok:true};
           else {
+            if (body.key==='record_metric_iOS' && body.data[0][0]==='work_time') {
+              value={ok:true,metricsByID:[{metricID:'work_time',status:'written'}]};
+              break;
+            }
             value=f.post(body.data,body.key);
             if(body.key==='config_snapshot') {
               value.lastUpdated=now.toISOString();
@@ -227,10 +241,21 @@ test('generated workflow routes setup, foreground, sync, logging and hooks witho
           }
           break;
         }
-        case 'getmyworkflows': value=installed; break;
+        case 'getmyworkflows': value=[installed,'Start focus','Stop focus']; break;
         case 'runworkflow':
+          if (['OpenHabits Test','OpenHabits'].includes(read(p.WFWorkflow))) {
+            const child = await run(text(read(p.WFInput)));
+            effects.push(...child.effects);
+            value=child.result;
+            break;
+          }
+          if (read(p.WFWorkflow).endsWith(' focus')) {
+            const details=JSON.parse(read(p.WFInput));
+            effects.push(details.action+' hook');
+            break;
+          }
           assert.equal(read(p.WFWorkflow),installed);
-          assert.equal(read(p.WFInput).metricsByID[0].metricID,'water');
+          assert.ok(['water','work_time'].includes(read(p.WFInput).metricsByID[0].metricID));
           effects.push('cleanup'); break;
         case 'notification': effects.push('notice'); break;
         case 'output': return {effects,result:JSON.parse(read(p.WFOutput))};
@@ -255,4 +280,35 @@ test('generated workflow routes setup, foreground, sync, logging and hooks witho
   assert.deepEqual(direct.effects.filter(v=>v!=='notice'),['record_metric_iOS','cleanup','update_metric_notion']);
   assert.deepEqual((await run('{"op":"configure"}')).effects,['notice']);
   assert.equal(f.get('water'),2);
+  assert.deepEqual((await run('{"action":"log","id":"glass","vibrate":true}')).effects,
+    ['vibrate','scriptable:///run/OpenHabits%20Logger?request='+
+      encodeURIComponent('v1:{"action":"log","id":"glass"}')+'&tap=1']);
+  const menu=d.files['lockoutCache.json'].loggerMenu;
+  menu.metrics.push({metricID:'work_time',dataType:'duration'});
+  const work={id:'work', action:'timer',metricID:'work_time',onStart:'Start focus',onStop:'Stop focus',hidden:true};
+  menu.items.push(work);
+  for (const testing of [false,true]) {
+    const wrapper=generate(testing,true).WFWorkflowActions;
+    assert.equal(wrapper.length,11);
+    const guide = src('Repo Docs/shortcut-actions/Toggle Timer Template.md');
+    const steps = [...guide.matchAll(/^\| (\d+) \|/gm)].map(match => Number(match[1]));
+    assert.deepEqual(steps,wrapper.map((_,i)=>i+1));
+    assert.equal(wrapper[1].WFWorkflowActionParameters.WFTextActionText,testing?'OpenHabits Test':'OpenHabits');
+    const start=await run('',wrapper);
+    assert.equal(start.result.timer.action,'start');
+    assert.deepEqual(start.effects,['start hook','notice']);
+    assert.deepEqual((await run('start',wrapper)).effects,[]);
+    assert.deepEqual((await run('start_overwrite',wrapper)).effects,['start hook','notice']);
+    const state=d.files['timerStates.json'];
+    state.work_time_startTime=new Date(+now-65000).toUTCString();
+    const stop=await run('{"action":"timer","id":"work","command":"toggle","vibrate":true}');
+    assert.deepEqual(stop.effects,['vibrate','stop hook','record_metric_iOS','cleanup','notice']);
+    assert.equal(stop.result.timer.elapsedSeconds,65);
+    assert.equal(stop.result.timer.acknowledged,true);
+    assert.equal(d.files['timerStates.json'].work_time_pendingSeconds,0);
+    assert.deepEqual((await run('stop',wrapper)).effects,[]);
+    assert.deepEqual((await run('unknown',wrapper)).effects,['notice']);
+  }
+  work.onStart='Missing shortcut';
+  assert.deepEqual((await run('{"action":"timer","id":"work","command":"start"}')).effects,['notice','notice']);
 });

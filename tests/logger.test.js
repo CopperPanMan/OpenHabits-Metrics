@@ -9,6 +9,8 @@ const { loggerCommandText } = require('../docs/shortcut-qr');
 const source = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const logger = source('OpenHabits Logger.js');
 const api = vm.createContext({ Date, JSON });
+const runtime = vm.createContext({ Date, JSON });
+vm.runInContext(source('OpenHabits Runtime.js').replace(/await main\(\);\s*$/, ''),runtime);
 vm.runInContext(logger.slice(0, logger.indexOf("if (typeof Script !==")), api);
 const plain = value => JSON.parse(JSON.stringify(value));
 const metrics = [
@@ -119,9 +121,11 @@ function phone() {
   const cache = setup({version: 1, items}).post(null, 'config_snapshot');
   cache.lastUpdated = cache.generatedAtISO = now.toISOString();
   cache.virtualDay.timezoneOffsetRFC2822 = '';
-  const files = {'lockoutCache.json':cache, 'timerStates.json':{private:42}};
+  const files = {'lockoutCache.json':cache, 'timerStates.json':{private:42}, 'settings.json':{webAppId:'test',openHabitsSecret:'fixture'}};
+  const effects = [];
+  const post = entries => ({ok:true,metricsByID:entries.map(([metricID])=>({metricID,status:'written'}))});
   return {
-    calls, writes, files, cache, now: () => now,
+    calls, writes, files, cache, effects, post, now: () => now,
     advance(seconds) { now = new Date(+now + seconds * 1000); },
     store: {
       read: file => files[file] ? plain(files[file]) : null,
@@ -134,6 +138,16 @@ function phone() {
       if (name === 'OpenHabits' && input && input !== 'fetch_new_cache') {
         const data = JSON.parse(input);
         if (data.action === 'settings') return;
+        if (['timer','timer_review'].includes(data.action)) {
+          let plan = runtime.openHabitsRequest({op:'begin',input},this.store,now);
+          if (plan.timerHook) effects.push([plan.timerHook,plan.timerInput]);
+          if (plan.route === 'record') {
+            const entries = JSON.parse(plan.recordBody).data;
+            effects.push(['record',JSON.stringify(entries)]);
+            plan = runtime.openHabitsRequest({op:'record_response', context:plan.context,response:this.post(entries)},this.store,now);
+          }
+          return JSON.stringify(plan.result);
+        }
         return JSON.stringify({ok:true, metricsByID: (data.entries instanceof Array ? data.entries : data)
           .map(([metricID]) => ({metricID, status:'written'}))});
       }
@@ -161,9 +175,10 @@ test('editor commands still reach the synced item after it is renamed and moved'
   await api.dispatch(weight, p);
   assert.deepEqual(p.calls, [
     ['OpenHabits', '[["floss"],["rating",8],["note","Good day"]]'],
-    ['OpenHabits', '[["reading","00:01:15"]]'],
+    ['OpenHabits', toggle], ['OpenHabits', toggle],
     ['Log Weight', 'lb']
   ]);
+  assert.deepEqual(p.effects,[['record','[["reading","00:01:15"]]']]);
 });
 
 test('fresh completion uses primary metric only, stable ordering, no ranking, no stale badges', () => {
@@ -244,51 +259,52 @@ test('partial success and missing replies never replay additive entries', async 
 });
 
 const timer = (p, id, command) => api.dispatch({action:'timer', id, command}, p);
-test('independent timers, overwrite, explicit no-ops, hook intervals and acknowledgements stay isolated', async () => {
+test('timer commands and menu share native state, hooks, overwrite and independent acknowledgements', async () => {
   const p = phone();
   await timer(p,'work','start');
   await timer(p,'work','start');
   await timer(p,'read','toggle');
-  assert.deepEqual(p.calls.map(c=>c[0]),['Start focus']);
+  assert.deepEqual(p.effects.map(c=>c[0]),['Start focus']);
   p.advance(45);
   await timer(p,'work','start_overwrite');
   p.advance(60);
+  p.choose = model => {
+    assert.equal(model.items.find(r=>r.item.id==='work').running,true);
+    return {id:'work'};
+  };
+  await api.dispatch('',p);
   await timer(p,'work','stop');
-  await timer(p,'work','stop');
-  assert.deepEqual(p.calls.map(c=>c[0]),['Start focus','Start focus','Log interval','OpenHabits']);
-  assert.equal(JSON.parse(p.calls[2][1]).elapsedSeconds,60);
-  assert.equal(p.calls[3][1],'[["work_time","00:01:00"]]');
-  assert.equal(p.files['loggerTimers.json'].work_time.pendingSeconds,0);
+  assert.deepEqual(p.effects.map(c=>c[0]),['Start focus','Start focus','Log interval','record']);
+  assert.equal(JSON.parse(p.effects[2][1]).elapsedSeconds,60);
+  assert.equal(p.effects[3][1],'[["work_time","00:01:00"]]');
+  assert.equal(p.files['timerStates.json'].work_time_pendingSeconds,0);
   await timer(p,'read','toggle');
-  assert.equal(p.calls.at(-1)[1],'[["reading","00:01:45"]]');
-  assert.deepEqual(p.files['timerStates.json'],{private:42});
-  assert.deepEqual([...new Set(p.writes)],['loggerTimers.json']);
+  assert.equal(p.effects.at(-1)[1],'[["reading","00:01:45"]]');
+  assert.equal(p.files['timerStates.json'].private,42);
+  assert.deepEqual([...new Set(p.writes)],['timerStates.json']);
 });
 
 test('unconfirmed time survives another session, hooks exclude pending seconds and retry requires review', async () => {
   const p = phone();
-  const original = p.run;
-  p.run = async (name,input) => {
-    if (name !== 'OpenHabits') return original(name,input);
-    return {ok:true, metricsByID:[{metricID:'reading',status:'written'}]};
-  };
+  const original = p.post;
+  p.post = () => ({ok:true, metricsByID:[{metricID:'reading',status:'written'}]});
   await timer(p,'work','start');
   p.advance(10);
-  await assert.rejects(timer(p,'work','stop'),/Time retained/);
-  assert.equal(p.files['loggerTimers.json'].work_time.pendingSeconds,10);
-  p.run = original;
+  await timer(p,'work','stop');
+  assert.equal(p.files['timerStates.json'].work_time_pendingSeconds,10);
+  p.post = original;
   await timer(p,'work','start');
   p.advance(20);
   await timer(p,'work','stop');
-  assert.equal(JSON.parse(p.calls.at(-1)[1]).elapsedSeconds,20);
-  assert.equal(p.files['loggerTimers.json'].work_time.pendingSeconds,30);
+  assert.equal(JSON.parse(p.effects.at(-1)[1]).elapsedSeconds,20);
+  assert.equal(p.files['timerStates.json'].work_time_pendingSeconds,30);
   p.choose = () => ({id:'work',review:'confirmed',seconds:30});
   await api.dispatch('',p);
-  assert.equal(p.files['loggerTimers.json'].work_time.pendingSeconds,20);
+  assert.equal(p.files['timerStates.json'].work_time_pendingSeconds,20);
   p.choose = () => ({id:'work',review:'submit',seconds:20});
   await api.dispatch('',p);
-  assert.equal(p.calls.at(-1)[1],'[["work_time","00:00:20"]]');
-  assert.equal(p.files['loggerTimers.json'].work_time.pendingSeconds,0);
+  assert.equal(p.effects.at(-1)[1],'[["work_time","00:00:20"]]');
+  assert.equal(p.files['timerStates.json'].work_time_pendingSeconds,0);
 });
 
 test('Scriptable entry point reads the URL envelope, delegates to native OpenHabits and sends no credentials', async () => {
@@ -424,7 +440,7 @@ async function runSheet({request = 'v1:', finish, feedback, choose, reply,
     addParameter(key,value) { this[key] = value; }
     async open() {
       calls.push([this.name,this.text]);
-      return {result:await (reply || p.run)(this.name,this.text)};
+      return {result:await (reply || p.run).call(p,this.name,this.text)};
     }
   }
   class WebView {
@@ -543,7 +559,11 @@ test('tap option preserves direct input, item commands and timer submissions thr
   await api.dispatch('',p);
   p.advance(10);
   await api.dispatch('',p);
-  assert.deepEqual(p.calls,[['OpenHabits','[["reading","00:00:10"]]']]);
+  assert.deepEqual(p.calls.map(([name,input])=>[name,JSON.parse(input)]),[
+    ['OpenHabits',{action:'timer',id:'read',command:'start'}],
+    ['OpenHabits',{action:'timer',id:'read',command:'stop'}]
+  ]);
+  assert.deepEqual(p.effects,[['record','[["reading","00:00:10"]]']]);
 });
 
 test('warnings use notifications and direct cancel dismisses with no feedback, buttons or writes', async () => {
@@ -562,7 +582,7 @@ test('warnings use notifications and direct cancel dismisses with no feedback, b
 
 test('custom shortcuts, settings, sync and timer actions never wait on a results page or vibrate', async () => {
   for (const [choose,status] of [[r=>tap(rowAt(r,5))],[r=>tap(r.children.at(-1))],
-    [r=>tap(r.children.at(-2)),/No new snapshot/],[r=>tap(rowAt(r,4)),/Read started/]]) {
+    [r=>tap(r.children.at(-2)),/No new snapshot/],[r=>tap(rowAt(r,4))]]) {
     const result = await runSheet({choose,feedback:true});
     assert.deepEqual(result.events,closed);
     assert.equal(result.root.children.length,0);

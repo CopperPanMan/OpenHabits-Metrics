@@ -1,27 +1,35 @@
 # Track time
 
-Under **Logger Menu**, select a single duration metric. It defaults to a timer. Use **Add** on the metric to accumulate sessions. Select it once to start and again to record elapsed time. See [timer hooks and pending time](logger.md#timers).
+Tap a timer once to start and again to stop. Only stopping records time. Use the same timer from a Home Screen icon, the OpenHabits menu or a QR code. You can start from one and stop from another.
 
 ## Make your own timer
 
-For a Home Screen button or automation, [generate a timer command](build-your-own-shortcuts.md) and pass it to OpenHabits. Use the same item for start and stop. The menu timer and the separate native template have independent state.
+1. In the Config Editor, choose a **Duration** metric. Choose **Add** to accumulate multiple sessions.
+2. Under **Logger Menu**, add a menu item and select just that metric. It defaults to a timer. If you only want an icon or automation, hide the item. Keep it configured so OpenHabits can resolve its ID.
+3. Use **Save and Apply** in the Sheet and **Sync OpenHabits** on your iPhone.
+4. For a dedicated button, use the template below or copy the timer's **toggle** command from **Advanced → Trigger a menu item from a custom shortcut**. In a new shortcut, paste the command into **Text** and pass it to **Run Shortcut → OpenHabits**. Pick a name and icon, then **Add to Home Screen**.
 
 ## Optional native timer template
 
-For native calendar or Focus actions and existing screen-time setups, duplicate the [Toggle Timer Template](../downloads.md#previous-icloud-copies). Set its **Run Shortcut** recording target to **OpenHabits** and keep the original response connected to `timer_ack`.
+The [Toggle Timer Template](../shortcut-actions/Toggle%20Timer%20Template.md) supports a tap to toggle and explicit input from other shortcuts. Duplicate it for each icon. In the first **Text**, enter the **Menu Item ID** from the card's **Advanced** section. For example, the starter timer uses `work` and OpenHabits resolves that to the metric `time_working`. Keep **OpenHabits** as the receiver.
 
-Each shortcut contains **Comment blocks with instructions**. The timer template's blocks explain its configuration and identify optional calendar events, Focus changes, wallpapers, or native countdown timers. Choose the actions you want in your copy; no separate demo shortcut is needed.
+To preserve an existing Home Screen button, keep its original shortcut, name and icon. Save a backup, then update the actions inside that shortcut using the [11-action readout](../shortcut-actions/Toggle%20Timer%20Template.md#native-actions-in-order). Finish active sessions and reconcile any pending time first. The installer leaves your personal shortcuts alone.
 
-Passing `start` or `stop` as Shortcut input requests that operation explicitly. With no input, it toggles. Starting alone does not write a duration; stopping submits the elapsed value. For automatic protected-app timing, see [Screen-time allowance](ios-lockouts.md#add-a-screen-time-allowance).
+| Input to the template | Effect |
+| --- | --- |
+| None or `toggle` | Start when stopped, stop when running |
+| `start` | Start only if stopped |
+| `stop` | Stop only if running |
+| `start_overwrite` | Start now, discarding any running interval and preserving completed pending seconds |
 
-The [updated timer readout](../shortcut-actions/Toggle%20Timer%20Template.md) also accepts `start_overwrite`: start fresh now even if an interval is already running. This discards that active interval without logging it and keeps completed pending seconds. Ordinary `start` still does nothing while running. In an existing timer, add `Shortcut Input is not start_overwrite` as a Text comparison to its main running-state condition and choose **All**. Updating these docs does not update your installed Shortcut.
+The last option is useful for [screen-time automations](ios-lockouts.md#add-a-screen-time-allowance) where opening an app marks a new session. If a 9 AM close was missed and you restart at 2 PM, stopping at 2:05 PM adds five minutes. Use ordinary `start` if the same session might trigger multiple starts.
 
-For screen time, name the configured timer **Toggle Screen Time Timer**. Make **Start Screen Time Timer** call it with input `start_overwrite` at each new allowed app session and **Stop Screen Time Timer** call it with input `stop`. Add support for the new input to the installed timer first; an unmodified timer may interpret it as a toggle and stop an active interval. Configure the start helper inside **Allowed**, and the stop helper in an app-closed automation for all protected apps. The linked screen-time guide includes the temporary-unlock wiring and a test session; the [timer readout](../shortcut-actions/Toggle%20Timer%20Template.md#screen-time-helper-readouts) shows both helper action flows.
+## Calendar, Focus and other actions
 
-Each allowed app opening will then start a fresh interval even if a missed app-close automation left the timer running. Use this helper only if every call marks a new session; callers used for blind repeated starts should retain `start`. A missed stop followed by a successful overwrite and a later stop will no longer count the intervening hours. For example, start at 09:00, miss the stop, reopen at 14:00, then stop at 14:05: the new interval contributes five minutes. The unfinished earlier interval is discarded. A stop arriving before any new overwrite still uses the old timestamp, and completed pending durations can still be submitted later.
+Put custom device actions in separate shortcuts and select them as **On start** or **On stop** on the timer card. For instance, an On stop shortcut can add a calendar event from the [interval it receives](logger.md#timers). OpenHabits already handles recording, so leave recording actions out of the hooks. Hooks belong to the selected menu item. Use that same item for every launcher that should run them.
 
-Timer state lives at `iCloud Drive/Shortcuts/OpenHabits/OpenHabits Metrics/timerStates.json`. Avoid operating the same timer simultaneously from two devices. If submission fails, check the Sheet before retrying an additive duration, since the server may already have received it.
+## Recover pending time
 
-[Developer review notes](../runtime-review-notes.md#toggle-timer) record outstanding recovery issues in the historical timer transcription. Shared native shortcuts still need verification before publication.
+OpenHabits saves the stopped interval before running device actions or contacting the Sheet. If a write is uncertain, check the Sheet before using **Review** in the menu. Temporarily show a hidden timer and sync if needed. Confirm a write already present or submit the missing time. A later stop keeps additional time pending until you resolve the earlier write.
 
-When rebuilding the current template, store start timestamps in **RFC 2822**, keep the stopped-state sentinel as the literal Text `null`, and use the [current timer readout](../shortcut-actions/Toggle%20Timer%20Template.md). ISO numeric-offset parsing in Get Dates from Input produced incorrect durations in native tests. A short on-device duration write and acknowledgement passed after this correction; simultaneous runs and uncertain-response retries remain limitations.
+Timer items for one metric share `iCloud Drive/Shortcuts/OpenHabits/OpenHabits Metrics/timerStates.json`. Avoid simultaneous changes on different devices. **OpenHabits Test** and **Toggle Timer Test** use `timerStatesTest.json` together. They still record to the connected Sheet.

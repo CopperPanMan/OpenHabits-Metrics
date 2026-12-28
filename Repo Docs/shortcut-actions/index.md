@@ -6,8 +6,9 @@
 | --- | --- |
 | Locked | [Evaluate rules, choose a preset and redirect blocked apps](Locked.md) |
 | Allowed | [Handle a temporary unlock](Allowed.md) |
-| Metric(s) Logger Template | [Send values directly to OpenHabits](Metric%28s%29%20Logger%20Template.md) |
-| Toggle Timer Template | [Use a native timer with confirmed writes and screen-time helpers](Toggle%20Timer%20Template.md) |
+| Toggle Timer Template | [Build a dedicated timer icon with the 11-action template](Toggle%20Timer%20Template.md) |
+
+For a dedicated metric button, use the [short logger example](Metric%28s%29%20Logger%20Template.md) or copy a command from the Config Editor. No extra download is required.
 
 Existing [Insights](Insights.md) and [Update Lockout Cache](Update%20Lockout%20Cache.md) readouts are historical. Keep old shortcuts until any personal callers, including Calendar Alarms, have been retargeted. The [native interface](../native-shortcut-interface.md) documents both the new flow and existing Scriptable calls.
 

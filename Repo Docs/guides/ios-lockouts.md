@@ -18,7 +18,7 @@ Complete [setup](../setup.md). Install [Locked and Allowed](../setup.md#3-instal
 4. In Apple Calendar, create an all-day event titled `everyday` in **App Lockout Settings**, starting today and repeating daily. On iOS a day with no preset has no blocks.
 5. **Save and Apply**, then choose **Sync OpenHabits**.
 
-This uses a new metric so the earlier demos do not accidentally satisfy the rule. The extra logger is a copy you make from the included template; it is not another download. You can change the block's hours after testing.
+This uses a new metric so the earlier demos do not accidentally satisfy the rule. You can change the block's hours after testing.
 
 ## 2. Connect the apps you want to protect
 
@@ -71,7 +71,7 @@ Runtime 1.2.0 uses a whole-minute deadline: legitimate access lasts up to 19 min
 <details>
 <summary>Optional: deduct points for a penalty unlock</summary>
 
-Duplicate the logger template as **Log Screen Time Lock Off**, configure a **Done / not done** metric with **Add** and a negative point value (we recommend `-2`), and have the logger send `1`. Choose the cost yourself in the metric’s Points Properties, and set Maximum Streak Multiplier to `1` for a fixed deduction. Locked calls this named logger on a penalty grant; without it, no points are deducted. Runtime notifications omit the cost so they do not misrepresent your configuration.
+Create a **Done / not done** metric such as `screen_time_lock_off` with **Add** and a negative point value (we recommend `-2`). Create **Log Screen Time Lock Off** with **Text** containing `[["screen_time_lock_off",1]]` and **Run Shortcut → OpenHabits** with that text as input. Use your own metric ID. Choose the cost yourself in the metric’s Points Properties, and set Maximum Streak Multiplier to `1` for a fixed deduction. Locked calls this named logger on a penalty grant; without it, no points are deducted. Runtime notifications omit the cost so they do not misrepresent your configuration.
 
 </details>
 
@@ -80,9 +80,9 @@ For an expiry alarm that sends you Home while an app is still open, use [Calenda
 <a id="track-protected-app-time"></a>
 ## Add a screen-time allowance
 
-A duration rule needs recorded app time; OpenHabits does not read Apple's Screen Time totals. These helpers are made from your installed templates, with no further downloads:
+A duration rule needs recorded app time. OpenHabits does not read Apple's Screen Time totals.
 
-1. Add a duration/add metric such as `screen_time`, then duplicate the [retargeted Toggle Timer Template](timers.md#optional-native-timer-template) as **Toggle Screen Time Timer** and configure its metric Text as `[["screen_time"]]`. Read the timer's Comment blocks for its configuration instructions. If using an older installed template, first add `start_overwrite` support from the [timer readout](../shortcut-actions/Toggle%20Timer%20Template.md): its main running-state condition must require **All** existing checks plus `Shortcut Input is not start_overwrite` as a Text comparison.
+1. Add an additive duration metric such as `screen_time`. Under **Logger Menu**, create a timer for just that metric. You can hide it. Save, apply and sync. Duplicate the [Toggle Timer Template](timers.md#optional-native-timer-template) as **Toggle Screen Time Timer**. Set its first **Text** to the timer's **Menu Item ID**. If reusing an existing shortcut, update its actions before sending `start_overwrite`.
 2. Create **Start Screen Time Timer** with a Text action containing `start_overwrite`, then a Run Shortcut action calling **Toggle Screen Time Timer** with that Text as input. This starts a fresh interval at each new allowed app session, recovering from a missed stop. Inside **Allowed**, confirm or configure its Run Shortcut action to run **Start Screen Time Timer** when access is allowed. Keep that helper name so Allowed's included action finds it. The [helper readouts](../shortcut-actions/Toggle%20Timer%20Template.md#screen-time-helper-readouts) show the complete start and stop flows.
 3. Create **Stop Screen Time Timer** with a Run Shortcut action calling **Toggle Screen Time Timer** with input `stop`. Create an **App → Is Closed → Run Immediately** automation, select all of your protected apps, and have it run **Stop Screen Time Timer** whenever any of those apps closes.
 4. In **Locked**'s temporary-grant branch (`Route is allow`), also call **Start Screen Time Timer** if temporary sessions should count toward the allowance. That branch bypasses Allowed.

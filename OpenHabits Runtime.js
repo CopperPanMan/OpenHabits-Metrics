@@ -2,7 +2,7 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: blue; icon-glyph: code;
 
-const RUNTIME_VERSION = "2.0.0";
+const RUNTIME_VERSION = "2.1.0";
 
 // Clock alarms are scheduled to whole minutes. Advance both the calendar
 // event end and local access expiry so an alarm cannot precede local expiry.
@@ -690,9 +690,157 @@ async function dispatchManaged(raw, s, now, readEvents = readPresetEvents) {
 // parsed inside begin(). It cannot choose an endpoint or resume a request.
 const LOGGER_SCRIPT = "OpenHabits Logger";
 
+// The existing native template uses these two keys per metric. Both menu
+// and background calls use them. Older menu-only entries are read until the
+// first transition for that metric. Never merge two independently timed spans.
+const TIMER_FILE = "timerStates.json";
+const OLD_MENU_TIMERS = "loggerTimers.json";
+
+function timerDuration(seconds) {
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(n => String(n).padStart(2, "0")).join(":");
+}
+
+function timerRecord(s, id) {
+  const file = object(s.read(TIMER_FILE) ?? {}, "Timer state");
+  const startKey = id + "_startTime", pendingKey = id + "_pendingSeconds";
+  const receiptKey = id + "_openHabitsReceipt";
+  const legacy = !(startKey in file || pendingKey in file) ? s.read(OLD_MENU_TIMERS)?.[id] : null;
+  const rawStart = file[startKey] ?? legacy?.started;
+  const started = rawStart == null || rawStart === "" || rawStart === "null" ? null : date(rawStart);
+  const rawPending = file[pendingKey] ?? legacy?.pendingSeconds ?? 0;
+  const pending = Number(rawPending);
+  if ((started !== null && !Number.isFinite(started)) ||
+      !["string", "number"].includes(typeof rawPending) || String(rawPending).trim() === "" ||
+      !Number.isFinite(pending) || pending < 0 || pending > Number.MAX_SAFE_INTEGER) {
+    throw new Error("Invalid timer state");
+  }
+  // A native template can clear pending time independently of the menu.
+  const receipt = file[receiptKey];
+  const unconfirmed = Number(receipt?.seconds ?? legacy?.unconfirmed ?? 0);
+  const current = unconfirmed > 0 && unconfirmed <= pending && Number.isSafeInteger(unconfirmed);
+  return {
+    started, pending, unconfirmed:current ? unconfirmed : 0, ticket:receipt?.ticket || "",
+    save(start, remaining, uncertain, ticket) {
+      file[startKey] = start == null ? "null" : new Date(start).toUTCString().replace("GMT", "+0000");
+      file[pendingKey] = remaining;
+      if (remaining >= 1) file[receiptKey] = {seconds:uncertain, ticket};
+      else delete file[receiptKey];
+      s.write(TIMER_FILE, file);
+    }
+  };
+}
+
+function timerItem(s, menuID) {
+  const menu = s.read("lockoutCache.json")?.loggerMenu;
+  if (menu?.version !== 1 || !Array.isArray(menu.items) || !Array.isArray(menu.metrics)) return null;
+  const matches = menu.items.filter(i => i?.id === menuID);
+  const item = matches[0];
+  if (matches.length !== 1 || item.action !== "timer" || typeof item.metricID !== "string" ||
+      !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(item.metricID)) return null;
+  const metrics = menu.metrics.filter(m => m?.metricID === item.metricID);
+  if (metrics.length !== 1 || metrics[0].dataType !== "duration") return null;
+  return {item, name:item.name?.trim() || metrics[0].displayName || item.metricID};
+}
+
+// A matching receipt prevents a late HTTP reply or stale review from
+// consuming a different interval, even when the two durations are identical.
+function timerTicket(now) {
+  return now.getTime().toString(36) + "-" + Math.random().toString(36).slice(2);
+}
+
+function timerSubmission(s, now, id, seconds, ticket, details) {
+  const plan = beginRequest([[id, timerDuration(seconds)]], s, now);
+  plan.context = JSON.stringify({...JSON.parse(plan.context), timer:{id,seconds,ticket,details}});
+  return plan;
+}
+
+function beginTimer(cmd, s, now) {
+  const target = timerItem(s, cmd.id);
+  if (!target) return problem("Unknown timer. Check the menu item ID and sync OpenHabits.");
+  const {item,name} = target;
+  const id = item.metricID;
+  let current;
+  try { current = timerRecord(s, id); }
+  catch (_) { return problem("Cannot read timer state. Check " + TIMER_FILE + " in Files."); }
+  const running = current.started !== null;
+  const pending = Math.floor(current.pending);
+  if (cmd.action === "timer_review") {
+    if (running || !pending || cmd.seconds !== pending || cmd.ticket !== current.ticket ||
+        !["submit","confirmed"].includes(cmd.review)) {
+      return problem("Timer changed. Reopen OpenHabits to review pending time.");
+    }
+    const ticket = timerTicket(now);
+    if (cmd.review === "confirmed") {
+      if (!current.unconfirmed) return problem("No submitted interval to confirm.");
+      current.save(null, current.pending - current.unconfirmed, 0, ticket);
+      return done({ok:true}, pending > current.unconfirmed ?
+        "Time confirmed. Review the remaining interval in OpenHabits." : "Pending time confirmed.");
+    }
+    const plan = timerSubmission(s, now, id, pending, ticket, {metricID:id,displayName:name,action:"review"});
+    current.save(null, current.pending, pending, ticket);
+    return plan;
+  }
+
+  const command = cmd.command;
+  if (!["start", "stop", "toggle", "start_overwrite"].includes(command)) {
+    return problem("Choose a valid timer command.");
+  }
+  if ((running && command === "start") || (!running && command === "stop")) {
+    return {...done({ok:true,timer:{metricID:id,action:"unchanged",running}}),vibrate:cmd.vibrate === true};
+  }
+
+  const starting = !running || command === "start_overwrite";
+  const start = starting ? +now : current.started;
+  const elapsedSeconds = starting ? 0 : Math.floor((+now - start) / 1000);
+  if (elapsedSeconds < 0) return problem("Timer start is in the future. Check the device clock.");
+  const details = {metricID:id, displayName:name, action:starting ? "start" : "stop",
+    startTime:new Date(start).toISOString(), endTime:starting ? null : now.toISOString(), elapsedSeconds};
+  const remaining = current.pending + elapsedSeconds;
+  const submit = !starting && !pending && elapsedSeconds > 0;
+  const ticket = submit || !current.ticket ? timerTicket(now) : current.ticket;
+  // Save first, before native hooks, prompts or HTTP. Never retry an
+  // uncertain additive write automatically, including on a later stop.
+  current.save(starting ? start : null, remaining, submit ? elapsedSeconds : current.unconfirmed, ticket);
+  let plan;
+  if (submit) {
+    try { plan = timerSubmission(s, now, id, elapsedSeconds, ticket, details); }
+    catch (_) { plan = problem("Time retained. Check Settings and review pending time."); }
+  } else {
+    const notice = starting ? name + " started." : pending ?
+      "Time retained. Review pending time in OpenHabits before submitting." : "No elapsed seconds.";
+    plan = done({ok:true,timer:details,pendingSeconds:remaining}, notice);
+  }
+
+  // Only a synced menu item can supply a hook. Never execute a name from
+  // Shortcut Input or a QR code.
+  const hook = starting ? item.onStart : item.onStop;
+  if (typeof hook === "string" && hook.trim() &&
+      !["openhabits","openhabits test"].includes(hook.trim().toLowerCase())) {
+    plan.timerHook = hook.trim();
+    plan.timerInput = JSON.stringify(details);
+  }
+  plan.vibrate = cmd.vibrate === true;
+  return plan;
+}
+
+function settleTimer(s, timer, reply, now) {
+  const {id,seconds,ticket} = timer;
+  const rows = reply.metricsByID.filter(row => row?.metricID === id);
+  const row = rows[0];
+  if (reply.ok !== true || rows.length !== 1 || row.found === false ||
+      !["written", "late_overwritten"].includes(row.status) ||
+      (row.errors != null && (!Array.isArray(row.errors) || row.errors.length))) return false;
+  const current = timerRecord(s,id);
+  if (!ticket || current.ticket !== ticket || current.unconfirmed !== seconds ||
+      current.pending < seconds) return false;
+  current.save(current.started, current.pending - seconds, 0, timerTicket(now));
+  return true;
+}
+
 function done(result, notification = "") {
   return {route:"done", result, notification, needsSnapshot:false,
-    runCalendarCleanup:false, updateNotion:false, vibrate:false};
+    runCalendarCleanup:false, updateNotion:false, vibrate:false, timerHook:""};
 }
 
 function problem(message) {
@@ -769,7 +917,19 @@ function beginRequest(raw, s, now) {
   const cmd = empty ? null : typeof input === "string" ? JSON.parse(input) : input;
   if (!empty && (!cmd || typeof cmd !== "object")) throw new Error("Invalid input.");
   if (cmd?.action === "sync" && Object.keys(cmd).length === 1) return requestSync(s, now);
+  if (cmd && !Array.isArray(cmd) && "vibrate" in cmd && typeof cmd.vibrate !== "boolean") {
+    throw new Error("Vibrate must be a boolean.");
+  }
+  if (cmd?.action === "timer_review") {
+    if (Object.keys(cmd).length !== 5 || typeof cmd.id !== "string" || typeof cmd.ticket !== "string") {
+      throw new Error("Invalid review.");
+    }
+    return beginTimer(cmd, s, now);
+  }
   if (Array.isArray(cmd) || cmd?.action === "submit") {
+    if (!Array.isArray(cmd) && Object.keys(cmd).some(k => !["action","entries","vibrate"].includes(k))) {
+      throw new Error("Unexpected submission option.");
+    }
     const entries = Array.isArray(cmd) ? cmd : cmd.entries;
     if (!Array.isArray(entries) || !entries.length || entries.some(e =>
       !Array.isArray(e) || e.length < 1 || e.length > 2 ||
@@ -784,12 +944,15 @@ function beginRequest(raw, s, now) {
       context:JSON.stringify({entries, url})};
   }
   if (cmd && (!["log","timer","shortcut"].includes(cmd.action) || typeof cmd.id !== "string" ||
-      !cmd.id.trim() || Object.keys(cmd).length !== (cmd.action === "timer" ? 3 : 2) ||
-      (cmd.action === "timer" && !["start","stop","toggle","start_overwrite"].includes(cmd.command)))) {
-    throw new Error("Unknown menu command.");
-  }
-  return {...done({}),route:"menu", menuURL:"scriptable:///run/" + encodeURIComponent(LOGGER_SCRIPT) +
-    "?request=" + encodeURIComponent("v1:" + (cmd ? JSON.stringify(cmd) : "")) + "&tap=1"};
+      !cmd.id.trim() || Object.keys(cmd).some(k => !["action","id","vibrate"].includes(k) &&
+        !(cmd.action === "timer" && k === "command")))) throw new Error("Unknown menu command.");
+  if (cmd?.action === "timer") return beginTimer(cmd, s, now);
+  // Consume scan feedback once. The foreground form must never vibrate
+  // again when it returns a completed batch.
+  const target = cmd ? JSON.stringify({action:cmd.action,id:cmd.id}) : "";
+  return {...done({}),route:"menu", vibrate:cmd?.vibrate === true,
+    menuURL:"scriptable:///run/" + encodeURIComponent(LOGGER_SCRIPT) +
+      "?request=" + encodeURIComponent("v1:" + target) + "&tap=1"};
 }
 
 function feedback(reply) {
@@ -804,22 +967,35 @@ function feedback(reply) {
     let text = reply.messages.join("\n");
     const delta = Number(reply.pointsDelta) || 0, total = Number(reply.todayPoints) || 0;
     const round = n => Math.round(n * 10) / 10;
-    if (delta > 0 || total > 0) text += " (" + (delta >= 0 ? "+" : "") + round(delta) + "pts = " + round(total) + ")";
+    if ((delta > 0 || total > 0) && !/pts\s*=/.test(text)) text += " (" + (delta >= 0 ? "+" : "") + round(delta) + "pts = " + round(total) + ")";
     lines.push(text);
   }
   return [...new Set(lines)].join("\n");
 }
 
 function finishRecording(s, now, req) {
-  const {entries, url} = object(req.context, "Recording context");
+  const {entries, url, timer} = object(req.context, "Recording context");
   let reply;
   try {
     reply = object(req.response, "Recording response");
     if (typeof reply.ok !== "boolean" || !Array.isArray(reply.metricsByID)) throw new Error();
   } catch (_) {
-    return problem("Recording unconfirmed. Check the Sheet before retrying.");
+    return problem((timer ? "Time retained. " : "") + "Recording unconfirmed. Check the Sheet before retrying.");
   }
   const plan = done(reply, feedback(reply));
+  if (timer) {
+    let acknowledged = false;
+    try { acknowledged = settleTimer(s, timer, reply, now); } catch (_) {}
+    plan.result = {...reply, timer:{...timer.details, acknowledged}};
+    if (!acknowledged) {
+      plan.notification = [plan.notification, "Time unconfirmed. Check the Sheet and review pending time."]
+        .filter(Boolean).join("\n");
+    } else if (!/\d+\.\d+h\b/.test(plan.notification)) {
+      const summary = timer.details.displayName + " · " + timerDuration(timer.seconds) +
+        " recorded (" + (timer.seconds / 3600).toFixed(2) + "h).";
+      plan.notification = [summary, plan.notification].filter(Boolean).join("\n");
+    }
+  }
   if (!reply.ok) {
     plan.notification ||= "Recording failed. Check the Sheet.";
     return plan;

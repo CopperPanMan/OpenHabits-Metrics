@@ -15,6 +15,7 @@ To try these examples, add **Text** to a new Apple Shortcut, paste one input bel
 | `{"action":"timer","id":"work","command":"start"}` | OpenHabits | Start if stopped |
 | `{"action":"timer","id":"work","command":"stop"}` | OpenHabits | Stop if running |
 | `{"action":"timer","id":"work","command":"toggle"}` | OpenHabits | Start or stop |
+| `{"action":"timer","id":"work","command":"start_overwrite"}` | OpenHabits | Discard any active interval and start now |
 | `{"action":"shortcut","id":"weight"}` | OpenHabits | Run the configured custom shortcut |
 | `fetch_new_cache` | OpenHabits | Background cache refresh for Calendar Alarms and Locked. Returns numeric `cacheOK` in a dictionary |
 | `{"action":"sync"}` | OpenHabits | Request a fresh snapshot |
@@ -22,9 +23,13 @@ To try these examples, add **Text** to a new Apple Shortcut, paste one input bel
 
 A metric array uses the **Metric ID** from the Sheet. A command targeting an item uses its **Menu Item ID** from [Logger Menu](logger.md). For example, the timer item `work` may refer to the metric `time_working`. Changing a menu label or its position keeps its command valid. The examples are illustrative. Use your own IDs.
 
-A **metric array** goes directly to the Sheet without opening the Scriptable menu. The shortcut returns the original recording response. **Menu commands** use the synced configuration, including hidden items. They open the foreground logger and return control before any form is submitted. Use a metric array if the caller needs the response. Settings and sync run inside the shortcut.
+A **metric array** goes directly to the Sheet and returns the recording response. A **menu command** resolves a synced item by ID, including hidden items. The `log` and `shortcut` commands open the foreground logger and may return before a form is submitted. Settings, sync and timer commands run inside OpenHabits.
 
-For timer recovery, `start_overwrite` replaces an unfinished start time and retains completed pending seconds. Use it only at a known session boundary. Existing [timer template](timers.md) callers still pass bare `start`, `stop`, or `start_overwrite` to their own timers.
+A direct timer command uses the same state as its menu item. Use `start_overwrite` only at a known session boundary. It retains completed pending seconds. The optional [timer template](timers.md) takes a plain `start`, `stop`, `toggle` or `start_overwrite` as input. When tapped without input, it sends `toggle`.
+
+### Optional vibration
+
+Add `"vibrate":true` to a `log`, `timer` or `shortcut` command for one vibration on receipt. For a direct batch, send `{"action":"submit","entries":[["glass_of_water",1],["last_drank"]],"vibrate":true}`. Ordinary arrays and commands copied from Advanced request no vibration. The [QR generator](launchers.md#qr-codes) enables it by default. Vibration indicates the request reached OpenHabits. Check the result to verify a write.
 
 ## Variables and escaping
 

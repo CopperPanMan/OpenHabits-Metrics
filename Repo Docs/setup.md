@@ -97,7 +97,7 @@ Choose **Log a glass of water**. Check today's cells in your Sheet. **Glasses of
 
 ### Time a session
 
-Select **Time Working** to start. Wait a minute, then select it again to stop. Only stopping records the duration. Another session adds to today's total. See [Troubleshooting](guides/maintenance.md#troubleshooting) if either test fails.
+Select **Time Working** to start. Wait a minute, then select it again to stop. Only stopping records the duration. Another session adds to today's total. To put a dedicated timer icon on your Home Screen, use the [optional Toggle Timer Template](guides/timers.md#optional-native-timer-template). It shares the menu timer. See [Troubleshooting](guides/maintenance.md#troubleshooting) if either test fails.
 
 ## 6. Make it yours
 
