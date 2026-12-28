@@ -6,25 +6,24 @@ First [test a logger](metrics.md) manually. A launcher runs that same logging fl
 
 ## QR codes
 
-To launch a configured group or timer on an unlocked iPhone, choose **Shortcuts & Automation → Generate command QR**. See [Shortcut inputs](build-your-own-shortcuts.md).
+Open **4. QR Code Generator** in the [Config Editor](https://copperpanman.github.io/OpenHabits-Metrics/). The default mode runs an OpenHabits menu item directly, including any prompts in a group.
 
-Use **Shortcut QR Code Generator** in the [Config Editor](https://copperpanman.github.io/OpenHabits-Metrics/).
+1. Load your configuration. If you haven't set up the menu, choose **Set up logger menu** and follow the [logger guide](logger.md). After editing the menu, use **Save and Apply** in the Sheet and **Sync OpenHabits** on your iPhone.
+2. Under **OpenHabits menu item**, select an item by name and check its read-only **Item ID**. For a timer, choose **Toggle** to start or stop it with the same code, or choose **Start** or **Stop** for a dedicated code.
+3. Choose **Generate QR Code → Download PNG**. Scan the code with the Camera on an unlocked iPhone and verify the result before printing.
 
-| Mode | Use it for |
-| --- | --- |
-| Launch your shortcut by name (default) | A named installed Shortcut, including one that asks for a value or performs other actions |
-| Launch OpenHabits with a command | One configured menu action, including a timer or a group that collects inputs |
-| Launch Insights with metric input | One or more metrics logged directly, without a separate logger Shortcut per metric |
+The code uses the menu item's ID and action type. You can rename or reorder an item and edit the metrics in a group without reprinting. Keep its ID and action type the same, and sync the phone after edits. If you renamed the OpenHabits shortcut on your phone, enter its installed name under **Launch details** before generating the code.
 
-For your own Shortcut, enter its exact installed name. For Insights mode, keep **Insights** as the Shortcut name or enter its installed name if you renamed it. Paste fixed values directly, or open **Shortcuts & Automation → Advanced · Shortcut-ready metric text** to generate them and choose **Use generated metric text**. Insights must still be installed and set up on your phone. Generate the code, download its PNG, and scan it with the iPhone Camera app. Check the Sheet before printing or placing it permanently.
+### Other launch modes
 
-The generator makes the QR in your browser. Name mode encodes the Shortcut name; Insights mode also includes the exact metric text. Connection credentials come from your phone's existing settings; the generator does not add your deployment URL or secret.
+- **Launch your shortcut by name** runs any installed Apple Shortcut. Enter its exact name. The shortcut can ask for input or perform other actions.
+- **Launch Insights with metric input** sends one or more fixed values, completions or timestamps directly to Insights. Enter the installed name if you renamed Insights. Paste your metric text or generate it in **5. Advanced → Shortcut-ready metric text**, then choose **Use generated metric text**. Replace placeholders with fixed values. For a prompt at scan time, choose a menu item or a shortcut that asks for input.
 
-Insights mode supports timestamps, completions, and fixed number, text, or duration values, including several metrics at once. Replace every input placeholder with a fixed value first. A QR cannot supply an Apple Shortcuts magic variable or ask for live input through this mode. To collect a value when scanned, use your own logger Shortcut with **Ask for Input**, then launch it by name.
+Existing named shortcuts and Insights codes still work. Codes are generated locally and contain the launch URL in plain text. Keep private values out of them. The generator leaves connection credentials on your phone.
 
 ## NFC tags
 
-In **Shortcuts → Automation**, add an **NFC** automation, scan/name your tag, and choose **Run Immediately** where available. Add **Run Shortcut** pointing to your logger. Scan the tag again and confirm the Sheet updates.
+In **Shortcuts → Automation**, add an **NFC** automation, scan/name your tag, and choose **Run Immediately** where available. To run a menu item, follow the [Shortcut input guide](build-your-own-shortcuts.md#qr-nfc-and-automations). For a dedicated logger, add **Run Shortcut** pointing to that shortcut. Scan the tag again and confirm the Sheet updates.
 
 ## Home Screen, widgets, and Siri
 

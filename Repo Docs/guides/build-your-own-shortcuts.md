@@ -41,6 +41,8 @@ Use one nonempty outer array. Every inner entry contains an ID and its value, ex
 
 ## QR, NFC and automations
 
-Choose **Shortcuts & Automation** in the Config Editor, select a menu item or timer command and use **Copy command** or **Generate command QR**. Test the code on the intended phone before printing. For NFC, use the same Text and Run Shortcut pair in your automation. Keep existing direct Insights codes and named launchers. The [QR generator](launchers.md) still supports those modes.
+For an automation or NFC tag, open **5. Advanced → OpenHabits Shortcut Input** in the Config Editor. Select the action, choose **Copy command**, and use the **Text → Run Shortcut** pair above. The selection only previews the input. It leaves your saved menu unchanged.
+
+For a printed code, use **4. QR Code Generator → OpenHabits menu item**. Pick the item directly in the generator, choose a timer action if needed, then choose **Generate QR Code**. Test it on the intended phone before printing. The [QR generator](launchers.md) also supports direct Insights codes and shortcuts launched by name.
 
 Codes contain their input in plain text. Keep credentials and private notes out of them. The launcher adds URL encoding itself. The [HTTP API](../developer-keys.md) has its own authenticated request format.

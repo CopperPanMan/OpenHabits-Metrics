@@ -16,7 +16,7 @@ function loadEditor() {
     renderAll = () => {};
     publishConfiguredMetrics = () => {};
     globalThis.editor = {
-      enableLogger, loggerDefault, newMetric, metricFromRecipe, setFeatureEnabled, setMetricId, setSupportingId,
+      enableLogger, loggerDefault, loggerMenuSummary, newMetric, metricFromRecipe, setFeatureEnabled, setMetricId, setSupportingId,
       generateSupportingId, pointsEnabled, ensureShape, duplicateMetric, duplicateBlock,
       getPromptRanges,
       reorderItems, itemUiKey, metricCardSummary, blockCardSummary, blockSearchText, collectValidationIssues, metricReferenceOptions,

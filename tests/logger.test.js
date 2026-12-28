@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { loadEditor } = require('./helpers/config_editor_fixture');
 const { createFixture } = require('./helpers/apps_script_fixture');
+const { loggerCommandText } = require('../docs/shortcut-qr');
 const source = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const logger = source('OpenHabits Logger.js');
 const api = vm.createContext({ Date, JSON });
@@ -135,6 +136,31 @@ function phone() {
     }
   };
 }
+
+test('editor commands still reach the synced item after it is renamed and moved', async () => {
+  const p = phone();
+  const editor = loadEditor();
+  editor.setState({metricSettings: plain(metrics), loggerMenu: {version: 1, items: plain(items)}});
+  const targets = editor.loggerMenuSummary();
+  const input = (id, command) => loggerCommandText(targets.find(item => item.id === id), command);
+  const night = input('night'), toggle = input('read', 'toggle'), weight = input('health');
+  p.cache.loggerMenu.items[0].name = 'Renamed group';
+  p.cache.loggerMenu.items.reverse();
+  p.choose = (_, row) => {
+    assert.equal(row.item.id, 'night');
+    return {id: row.item.id, answers: {rating: '8', note: 'Good day'}};
+  };
+  await api.dispatch(night, p);
+  await api.dispatch(toggle, p);
+  p.advance(75);
+  await api.dispatch(toggle, p);
+  await api.dispatch(weight, p);
+  assert.deepEqual(p.calls, [
+    ['Insights', '[["floss"],["rating",8],["note","Good day"]]'],
+    ['Insights', '[["reading","00:01:15"]]'],
+    ['Log Weight', 'lb']
+  ]);
+});
 
 test('fresh completion uses primary metric only, stable ordering, no ranking, no stale badges', () => {
   const p = phone();

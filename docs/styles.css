@@ -277,8 +277,19 @@ button.chip-remove { border: 0; border-radius: 999px; padding: 0; width: 1.35rem
   gap: 1.25rem;
   align-items: start;
 }
-.qr-controls { display: flex; flex-direction: column; gap: .55rem; min-width: 0; }
-.qr-controls input, .qr-controls select { min-width: 0; max-width: 100%; }
+.qr-controls, .qr-fields { display: flex; flex-direction: column; gap: .55rem; min-width: 0; }
+.qr-fields[hidden], .qr-controls .field-hint:empty, .qr-controls .status:empty { display: none; }
+.qr-controls input, .qr-controls select, #advancedTools input:not([type="checkbox"]), #loggerCommand {
+  min-width: 0;
+  width: 100%;
+}
+.qr-controls .grid { grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); }
+.qr-controls .status { margin: 0; }
+.qr-controls input[readonly], #advancedTools input[readonly] { background: var(--section-bg); }
+.launch-details summary { font-size: .9rem; color: var(--accent); cursor: pointer; }
+.launch-details[open] summary { margin-bottom: .65rem; }
+.launch-details label { margin-bottom: .25rem; }
+.qr-preview .muted { color: #4b5563; }
 .qr-preview {
   min-height: 280px;
   display: flex;
@@ -316,7 +327,7 @@ button.chip-remove { border: 0; border-radius: 999px; padding: 0; width: 1.35rem
 .logger-field { align-items: center; border-top: 1px solid var(--border); padding-top: .75rem; }
 .logger-field .controls { justify-content: flex-end; }
 .logger-field .field-hint { margin: 0; }
-#loggerInput, #qrCommand { font-family: ui-monospace, monospace; }
+#loggerInput, #qrItemId { font-family: ui-monospace, monospace; }
 #loggerTab { scroll-margin-top: 1rem; }
 #tab-logger > .config-field { flex-direction: row; align-items: center; gap: .5rem; margin-bottom: .5rem; }
 #tab-logger > .config-field > input[type="checkbox"] {
@@ -329,8 +340,12 @@ button.chip-remove { border: 0; border-radius: 999px; padding: 0; width: 1.35rem
   cursor: pointer;
 }
 #tab-logger > .config-field label { color: var(--text); font-weight: 600; cursor: pointer; }
-#advancedMetricText { border-top: 1px solid var(--border); padding-top: .8rem; }
-#advancedMetricText > summary { cursor: pointer; color: var(--accent); font-weight: 600; }
-#advancedMetricText > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+#advancedTools > summary { cursor: pointer; font-size: 1.25rem; font-weight: 600; }
+#advancedTools > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+#advancedTools > section { margin-top: 1rem; border-top: 1px solid var(--border); padding-top: 1rem; }
+#advancedTools .grid { grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); }
+#advancedTools label:not(.metric-option) { margin: .5rem 0 .25rem; }
+#advancedTools .metric-multi-select { min-width: 0; }
+#advancedTools a { color: var(--accent); }
+#copyLoggerInput { margin-top: .6rem; }
 #loggerStatus:empty { display: none; }
-#loggerStatus:empty + #advancedMetricText { margin-top: 1rem; }

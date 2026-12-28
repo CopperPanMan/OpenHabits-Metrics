@@ -580,7 +580,6 @@
       saveLocalDraft();
       publishConfiguredMetrics();
       refreshCardSummaries();
-      renderLoggerCommands();
       if (validationShown) showValidationErrors(collectValidationIssues());
     } else {
       updateUndoRedoButtons();
@@ -1571,27 +1570,16 @@
     root.append(list, controls);
   }
 
-  function renderLoggerCommands() {
-    const select = $('loggerCommand');
-    if (!select) return;
-    const previous = select.value;
-    select.replaceChildren();
-    const add = (label, data) => {
-      const option = document.createElement('option');
-      option.value = JSON.stringify(data);
-      option.textContent = label;
-      select.append(option);
-    };
-    for (const item of state.loggerMenu?.items || []) {
-      const title = loggerTitle(item) + ' · ' + item.id;
-      if (item.action === 'timer') {
-        for (const command of ['start', 'stop', 'toggle']) add(title + ' — ' + command, { action: 'timer', id: item.id, command });
-      } else add(title, { action: item.action, id: item.id });
-    }
-    add('Sync OpenHabits', { action: 'sync' });
-    add('Settings', { action: 'settings' });
-    if ([...select.options].some(o => o.value === previous)) select.value = previous;
-    $('loggerInput').value = select.value;
+  function loggerMenuSummary() {
+    if (!state.loggerMenu) return null;
+    const items = state.loggerMenu.items;
+    // A duplicate ID makes both targets ambiguous, including the first one.
+    const invalid = new Set();
+    loggerIssues((_, target) => invalid.add(target.itemKey));
+    const invalidIds = new Set(items.filter(item => invalid.has(itemUiKey(item))).map(item => item.id));
+    return items.map(item => ({
+      id: item.id, action: item.action, title: loggerTitle(item), invalid: invalidIds.has(item.id)
+    }));
   }
 
 
@@ -1650,6 +1638,8 @@
     const metricSummary = state.metricSettings.map(({ metricID, displayName, dataType, inputMode }) => ({ metricID, displayName, dataType, inputMode }));
     window.OpenHabitsConfiguredMetrics = metricSummary;
     document.dispatchEvent(new CustomEvent('openhabits:metrics-changed', { detail: metricSummary }));
+    window.OpenHabitsLoggerMenu = loggerMenuSummary();
+    document.dispatchEvent(new CustomEvent('openhabits:logger-changed', { detail: window.OpenHabitsLoggerMenu }));
   }
 
   function renderBlock(block, i) {
@@ -2133,7 +2123,6 @@
     renderMetrics();
     renderBlocks();
     renderLogger();
-    renderLoggerCommands();
     if (validationShown) showValidationErrors(collectValidationIssues());
   }
 
