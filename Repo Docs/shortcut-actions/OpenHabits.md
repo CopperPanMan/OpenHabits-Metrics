@@ -43,7 +43,7 @@ If upgrading from the vibration-only helper, verify that **OpenHabits Tap** has 
 
 | Stage | Behavior |
 | --- | --- |
-| Input | Read `args.queryParameters.request`, strip `v1:`, and parse the remaining JSON. No input opens the menu or first-run setup. Invalid JSON and unknown item IDs fail before recording. |
+| Input | Read `args.queryParameters.request`, strip `v1:`, and parse the remaining JSON. No input opens the menu or first-run setup. Invalid JSON and unknown Menu Item IDs fail before recording. |
 | Menu | Read the local snapshot and logger timer file using the **Shortcuts** bookmark. Display configured actions, then Sync OpenHabits and Settings. Rows use buttons and ignore drags. Opening a form stays in Scriptable. |
 | Check-in | Collect all prompted fields in one local form. Cancel returns to the menu or exits a directly opened form. Dismissal before Save sends nothing. Save serializes one batch, including fixed values and timestamps. |
 | Record | Send the validated JSON batch once. With `tap=1`, a menu log goes through **OpenHabits Tap** on selection or Save. Other metric submissions go directly to **Insights**. Check each metric in the response. A missing or partial reply never triggers a second submission. |

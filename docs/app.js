@@ -1428,7 +1428,7 @@
     state.loggerMenu.items.forEach((item, index) => {
       const issue = (message, field, occurrence = 0) => fail('Logger item ' + (index + 1) + ' — ' + message,
         validationTarget('logger', item, field, { occurrence }));
-      if (typeof item.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(item.id) || seen.has(item.id)) issue('Enter a unique item ID using letters, digits, underscores or hyphens.', 'Item ID');
+      if (typeof item.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(item.id) || seen.has(item.id)) issue('Enter a unique Menu Item ID using letters, digits, underscores or hyphens.', 'Menu Item ID');
       seen.add(item.id);
       const badName = name => !name?.trim() || name.trim().toLowerCase() === 'openhabits';
       if (item.action === 'shortcut' && badName(item.shortcut)) issue('Choose a shortcut other than OpenHabits.', 'Shortcut name');
@@ -1541,7 +1541,7 @@
         card.querySelector('[data-card-description]').textContent = info + ' · ' + item.id;
       } }), help);
       textField('name', 'Menu label', 'Leave blank to follow the primary metric or shortcut name.');
-      textField('id', 'Item ID', 'Launchers use this stable ID. Renaming or moving the menu item leaves the ID alone.');
+      textField('id', 'Menu Item ID', 'QR codes and automations use this ID. Keep it when renaming or moving an item so existing launchers still work.');
       if (item.action === 'timer') {
         field(grid, 'Duration metric', metricReferenceSelect(item.metricID, v => { item.metricID = v; renderAll(); }, 'duration'), 'Use Add to accumulate sessions.');
         textField('onStart', 'On start', 'Optional shortcut name. Receives the new session as JSON.');

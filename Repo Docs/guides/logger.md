@@ -14,7 +14,7 @@ Don't see a menu after sync? Check for a current deployment, a saved menu and th
 ## Configure your menu
 
 - **Metrics** owns display names, input types, recording rules, schedules, points and optional prompts. Once the menu is enabled, new metrics appear automatically. Turn off **Add to logger menu** for an automation-only measurement or a field used only in groups. This removes its standalone entries. Groups can still refer to it.
-- **Logger Menu** owns the phone order and each item's stable ID. Use the drag handle or arrows to move items. Enter an optional label or let it follow the primary metric. Multiple items can reference the same metric. Removing a menu entry leaves every measurement and Sheet row intact.
+- **Logger Menu** sets the order on your phone. Each entry has a stable **Menu Item ID** that identifies the whole entry, even when it logs several metrics. Keep that ID to reuse existing QR codes and automations. Use the drag handle or arrows to move items. Enter an optional label or let it follow the primary metric. Multiple items can reference the same metric. Removing a menu entry leaves every measurement and Sheet row intact.
 - **Move completed items to the bottom** defaults to off. When enabled, both parts retain configuration order. A group uses the first metric's completion. Nonempty values, including zero, can count as complete. Timers, additive primary metrics and standalone shortcuts stay in the main list. Running timers show Stop. Completed items remain selectable. Stale or missing status disables completion indicators and grouping.
 - **Sync OpenHabits** and **Settings** stay at the bottom. Settings opens the existing Insights configuration. The menu reads cached information. Saves still require connectivity.
 

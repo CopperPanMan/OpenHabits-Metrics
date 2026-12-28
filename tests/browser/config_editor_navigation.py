@@ -474,7 +474,7 @@ def check_folders_and_qr(page):
     expect(page.locator('#qrGenerateBtn')).to_be_disabled()
     for item_id, action in [('morning', 'log'), ('work', 'timer'), ('health', 'shortcut')]:
         page.locator('#qrMenuItem').select_option(item_id)
-        expect(page.locator('#qrItemId')).to_have_value(item_id)
+        expect(page.locator('#qrMenuGroup').get_by_label('Menu Item ID', exact=True)).to_have_value(item_id)
         expect(page.locator('#qrItemId')).not_to_be_editable()
         expect(page.locator('#qrLaunchUrl')).to_have_value('')
         expect(page.locator('#qrDownloadBtn')).to_be_disabled()

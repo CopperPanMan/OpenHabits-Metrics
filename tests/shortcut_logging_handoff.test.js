@@ -67,7 +67,7 @@ const menu = [
   { id: 'weight', title: 'Check in', action: 'shortcut' }
 ];
 
-test('QR starts in menu mode, requires a choice and uses the item ID independently of Advanced', () => {
+test('QR starts in menu mode, requires a choice and uses the Menu Item ID independently of Advanced', () => {
   const { elements: e, dispatch } = loadGenerator(metrics);
   assert.equal(e.qrLaunchMode.value, 'logger');
   assert.equal(e.qrGenerateBtn.disabled, true);

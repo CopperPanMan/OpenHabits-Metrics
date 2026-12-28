@@ -9,10 +9,10 @@ First [test a logger](metrics.md) manually. A launcher runs that same logging fl
 Open **4. QR Code Generator** in the [Config Editor](https://copperpanman.github.io/OpenHabits-Metrics/). The default mode runs an OpenHabits menu item directly, including any prompts in a group.
 
 1. Load your configuration. If you haven't set up the menu, choose **Set up logger menu** and follow the [logger guide](logger.md). After editing the menu, use **Save and Apply** in the Sheet and **Sync OpenHabits** on your iPhone.
-2. Under **OpenHabits menu item**, select an item by name and check its read-only **Item ID**. For a timer, choose **Toggle** to start or stop it with the same code, or choose **Start** or **Stop** for a dedicated code.
+2. Under **OpenHabits menu item**, select an item by name and check its read-only **Menu Item ID**. For a timer, choose **Toggle** to start or stop it with the same code, or choose **Start** or **Stop** for a dedicated code.
 3. Choose **Generate QR Code → Download PNG**. Scan the code with the Camera on an unlocked iPhone and verify the result before printing.
 
-The code uses the menu item's ID and action type. You can rename or reorder an item and edit the metrics in a group without reprinting. Keep its ID and action type the same, and sync the phone after edits. If you renamed the OpenHabits shortcut on your phone, enter its installed name under **Launch details** before generating the code.
+The code uses the Menu Item ID and action type. You can rename or reorder an item and edit the metrics in a group without reprinting. Keep its ID and action type the same, and sync the phone after edits. If you renamed the OpenHabits shortcut on your phone, enter its installed name under **Launch details** before generating the code.
 
 ### Other launch modes
 

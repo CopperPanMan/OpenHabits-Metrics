@@ -20,7 +20,7 @@ To try these examples, add **Text** to a new Apple Shortcut, paste one input bel
 | `{"action":"sync"}` | OpenHabits | Request a fresh snapshot |
 | `{"action":"settings"}` | OpenHabits | Open Insights settings |
 
-Arrays use **metric IDs** from the Sheet. Commands use **item IDs** from [Logger Menu](logger.md). For example, the timer item `work` may refer to the metric `time_working`. Changing a menu label or its position keeps its command valid. The examples are illustrative. Use your own IDs.
+A metric array uses the **Metric ID** from the Sheet. A command targeting an item uses its **Menu Item ID** from [Logger Menu](logger.md). For example, the timer item `work` may refer to the metric `time_working`. Changing a menu label or its position keeps its command valid. The examples are illustrative. Use your own IDs.
 
 **Insights** remains the shortest path for finished values, unattended automations, and callers that need the result dictionary. The **OpenHabits** launcher opens Scriptable and returns immediately. Its direct commands skip the list. It checks IDs against the synced configuration and opens a form only when prompted values are required. Invalid commands, unknown IDs, duplicate metrics, and wrong types are rejected before submission.
 
