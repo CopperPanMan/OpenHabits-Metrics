@@ -163,7 +163,8 @@ function walk(flow,{input='',installed=[],opened={},evaluation={},choice='Dismis
     if(id==='exit') break;
     if(id==='gettext') last=read(p.WFTextActionText);
     else if(id==='getmyworkflows') last=installed.join('\n');
-    else if(id==='text.match') last=String(read(p.WFInput)).match(new RegExp(p.WFMatchTextPattern.slice(4),'m'))?.[0];
+    else if(id==='text.match') last=String(read(p.text)).match(new RegExp(p.WFMatchTextPattern.slice(4),'m'))?.[0];
+    else if(id==='nothing') last=undefined;
     else if(id==='dictionary') last=Object.fromEntries(p.WFItems.Value.WFDictionaryFieldValueItems.map(f=>[read(f.WFKey),read(f.WFValue)]));
     else if(id==='UnifiedRunScriptIntent'){
       requests.push(read(p.text));
@@ -181,6 +182,27 @@ function walk(flow,{input='',installed=[],opened={},evaluation={},choice='Dismis
 
 const helper='OpenHabits Blocker', engine='Calendar Alarm Engine';
 const installed=[helper,engine,'Start Screen Time Timer','Reflect'];
+test('Mac auto-fill cannot chain the two searches or send the shortcut name as input',()=>{
+  for(const flow of [locked,allowed]){
+    const params=id=>flow.filter(a=>a.WFWorkflowActionIdentifier==='is.workflow.actions.'+id)
+      .map(a=>a.WFWorkflowActionParameters);
+    const [list]=params('getmyworkflows');
+    for(const p of params('text.match')){
+      assert.equal(p.text.Value.string,'\uFFFC');
+      assert.deepEqual(p.text.Value.attachmentsByRange['{0, 1}'],p.WFInput.Value);
+      assert.equal(p.WFInput.Value.OutputUUID,list.UUID);
+      assert.equal(p.WFInput.Value.Aggrandizements[0].PropertyName,'Name');
+    }
+    const nothing=params('nothing').map(p=>p.UUID);
+    const runs=params('runworkflow');
+    assert.ok(runs.every(p=>p.WFInput?.Value.OutputUUID));
+    assert.equal(nothing.length,flow===locked?3:1);
+    for(const id of nothing)assert.equal(runs.filter(p=>p.WFInput.Value.OutputUUID===id).length,1);
+  }
+  assert.equal(walk(locked,{installed:[engine]}).requests[0].expiry,'1');
+  assert.equal(walk(locked,{installed:[helper]}).requests[0].expiry,'0');
+});
+
 test('optional helper gets only the final decision, and Dismiss never calls it',()=>{
   const opened={route:'evaluate',evaluatorInput:'{}'};
   const blocked={status:'blocked',block:{type:'duration',message:'Stop'}};

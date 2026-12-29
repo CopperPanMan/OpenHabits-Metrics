@@ -145,15 +145,18 @@ def workflow(test=False, timer_id=None, allowed=False, locked=False):
 
     def exact_name(names, shortcut):
         # Similar names (e.g. a separate test copy) must not opt a user in.
+        # Shortcuts backfills an absent "text" with the previous action, even
+        # when WFInput is present. Both matches must read the original list.
         return add("text.match", shortcut.replace(" ", "") + "Match", WFInput=attachment(names, "String"),
-                   WFMatchTextPattern="(?m)^" + shortcut + "$")
+                   text=inline(names, "String"), WFMatchTextPattern="(?m)^" + shortcut + "$")
 
     def call(target, payload=None):
         if isinstance(target, str):
             target = text(target.replace(" ", "") + "Name", target)
-        args = {} if payload is None else {"WFInput": attachment(payload, "String")}
+        # Without an explicit input Shortcuts can pass the target's own name.
+        data = attachment(add("nothing", "NoInput")) if payload is None else attachment(payload, "String")
         add("runworkflow", WFWorkflowName=attachment(target, "String"), WFWorkflow=attachment(target, "String"),
-            WFShowWorkflow=False, **args)
+            WFShowWorkflow=False, WFInput=data)
 
     def blocker(found, command):
         when(found, 100)
@@ -267,8 +270,7 @@ def workflow(test=False, timer_id=None, allowed=False, locked=False):
         add("notification", WFNotificationActionBody=inline(raw, "String"), WFNotificationActionSound=False)
         timer_name = add("gettext", "TimerName", WFTextActionText="Start Screen Time Timer")
         when(names, 99, inline(timer_name, "String"))
-        add("runworkflow", WFWorkflowName=attachment(timer_name),
-            WFWorkflow=attachment(timer_name), WFShowWorkflow=False)
+        call(timer_name)
         end()
         add("exit")
         end()

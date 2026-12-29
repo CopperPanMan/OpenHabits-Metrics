@@ -8,9 +8,9 @@ Install the [matching release](OpenHabits.md#standard-build) of **OpenHabits**, 
 - A block calls [OpenHabits Blocker](OpenHabits%20Blocker.md) with `block` when installed. It also pauses media and runs the matching rule's redirect or sends you Home. A normal pass calls [Allowed](Allowed.md) with a message.
 - Temporary access calls the helper with `allow` directly. Only the first grant has a CalendarEnd. With Calendar Alarm Engine installed, Runtime saves **Apps Unlocked** in the configured calendar before returning RunEngine. Locked calls the Engine only on a successful save. The chosen unlock action still runs once. A failed save warns that automatic exit is unavailable. Local expiry and cooldown remain in effect.
 
-## All 121 actions
+## All 124 actions
 
-Use Text for dictionary values. Names after arrows are magic variables. For Match Text, use the Name property of Get My Shortcuts as text, with one name per line. Both scripts use Scriptable’s saved script with JSON input, Run in App off and Show When Run off. Use a dynamic name for Run Shortcut, with Show When Run off. Turn notification sound off.
+Use Text for dictionary values. Names after arrows are magic variables. For Match Text, use the Name property of Get My Shortcuts as text, with one name per line. Both scripts use Scriptable’s saved script with JSON input, Run in App off and Show When Run off. Use a dynamic name for Run Shortcut, with Show When Run off. When no input is intended, select the output of the preceding Nothing action so Shortcuts cannot supply the shortcut name as input. Turn notification sound off.
 
 | # | Action | Configuration |
 | --- | --- | --- |
@@ -101,37 +101,40 @@ Use Text for dictionary values. Names after arrows are magic variables. For Matc
 | 85 | If | Penalty is yes |
 | 86 | If | InstalledShortcuts names contain `Log Screen Time Lock Off` |
 | 87 | Text | `Log Screen Time Lock Off` → LogScreenTimeLockOffName |
-| 88 | Run Shortcut | LogScreenTimeLockOffName with no input |
-| 89 | End If | For step 86 |
-| 90 | End If | For step 85 |
-| 91 | Get Dictionary Value | `runEngine` from OpenResult → RunEngine |
-| 92 | If | RunEngine is yes |
-| 93 | Text | `Calendar Alarm Engine` → CalendarAlarmEngineName |
-| 94 | Run Shortcut | CalendarAlarmEngineName with no input |
-| 95 | End If | For step 92 |
-| 96 | Get Dictionary Value | `unlockShortcut` from OpenResult → UnlockShortcut |
-| 97 | If | UnlockShortcut has any value |
-| 98 | If | InstalledShortcuts names contain UnlockShortcut |
-| 99 | Get Dictionary Value | `unlockInput` from OpenResult → UnlockInput |
-| 100 | If | UnlockInput has any value |
-| 101 | Run Shortcut | UnlockShortcut with UnlockInput |
-| 102 | Otherwise | For step 100 |
-| 103 | Run Shortcut | UnlockShortcut with no input |
-| 104 | End If | For step 100 |
-| 105 | Otherwise | For step 98 |
-| 106 | Show Notification | Missing unlock shortcut: UnlockShortcut |
-| 107 | End If | For step 98 |
-| 108 | End If | For step 97 |
-| 109 | End If | For step 83 |
-| 110 | Otherwise | For step 76 |
-| 111 | If | OpenHabitsBlockerMatch has any value |
-| 112 | Text | `block` → BlockerCommand |
-| 113 | Text | `OpenHabits Blocker` → OpenHabitsBlockerName |
-| 114 | Run Shortcut | OpenHabitsBlockerName with BlockerCommand |
-| 115 | End If | For step 111 |
-| 116 | Pause | Pause playing media |
-| 117 | Go to Home Screen |  |
-| 118 | End If | For step 76 |
-| 119 | Get Dictionary Value | `notification` from OpenResult → OpenNotification |
-| 120 | Show Notification | OpenNotification |
-| 121 | Stop This Shortcut |  |
+| 88 | Nothing | → NoInput |
+| 89 | Run Shortcut | LogScreenTimeLockOffName with NoInput from the preceding Nothing action |
+| 90 | End If | For step 86 |
+| 91 | End If | For step 85 |
+| 92 | Get Dictionary Value | `runEngine` from OpenResult → RunEngine |
+| 93 | If | RunEngine is yes |
+| 94 | Text | `Calendar Alarm Engine` → CalendarAlarmEngineName |
+| 95 | Nothing | → NoInput |
+| 96 | Run Shortcut | CalendarAlarmEngineName with NoInput from the preceding Nothing action |
+| 97 | End If | For step 93 |
+| 98 | Get Dictionary Value | `unlockShortcut` from OpenResult → UnlockShortcut |
+| 99 | If | UnlockShortcut has any value |
+| 100 | If | InstalledShortcuts names contain UnlockShortcut |
+| 101 | Get Dictionary Value | `unlockInput` from OpenResult → UnlockInput |
+| 102 | If | UnlockInput has any value |
+| 103 | Run Shortcut | UnlockShortcut with UnlockInput |
+| 104 | Otherwise | For step 102 |
+| 105 | Nothing | → NoInput |
+| 106 | Run Shortcut | UnlockShortcut with NoInput from the preceding Nothing action |
+| 107 | End If | For step 102 |
+| 108 | Otherwise | For step 100 |
+| 109 | Show Notification | Missing unlock shortcut: UnlockShortcut |
+| 110 | End If | For step 100 |
+| 111 | End If | For step 99 |
+| 112 | End If | For step 83 |
+| 113 | Otherwise | For step 76 |
+| 114 | If | OpenHabitsBlockerMatch has any value |
+| 115 | Text | `block` → BlockerCommand |
+| 116 | Text | `OpenHabits Blocker` → OpenHabitsBlockerName |
+| 117 | Run Shortcut | OpenHabitsBlockerName with BlockerCommand |
+| 118 | End If | For step 114 |
+| 119 | Pause | Pause playing media |
+| 120 | Go to Home Screen |  |
+| 121 | End If | For step 76 |
+| 122 | Get Dictionary Value | `notification` from OpenResult → OpenNotification |
+| 123 | Show Notification | OpenNotification |
+| 124 | Stop This Shortcut |  |

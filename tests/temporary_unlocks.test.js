@@ -204,17 +204,17 @@ test('Dismiss is first only on the new chooser and can never request access or a
   assert.deepEqual(plain((await menu(d,683)).choices),['Dismiss',d.menu(683).choices[0]]);
 });
 
-test('the 36 Allowed actions match the readout, resolve variables in order and only offer single selection',()=>{
+test('the 37 Allowed actions match the readout, resolve variables in order and only offer single selection',()=>{
   const {execFileSync}=require('node:child_process');
   const actions=JSON.parse(execFileSync('python3',['-B','-c',
     'import json; from tools.build_shortcut import workflow; print(json.dumps(workflow(allowed=True)["WFWorkflowActions"]))'],
     {cwd:path.join(__dirname,'..'),encoding:'utf8'}));
   const ids = new Set(), groups = [];
   const rows = file => Array.from(src('Repo Docs/shortcut-actions/'+file+'.md').matchAll(/^\| (\d+) \| ([^|]+) \|/gm),m=>[Number(m[1]),m[2]]);
-  const names = {gettext:'Text','text.match':'Match Text',notification:'Show Notification',getmyworkflows:'Get My Shortcuts',
+  const names = {nothing:'Nothing',gettext:'Text','text.match':'Match Text',notification:'Show Notification',getmyworkflows:'Get My Shortcuts',
     runworkflow:'Run Shortcut',exit:'Stop This Shortcut',dictionary:'Dictionary',UnifiedRunScriptIntent:'Run Script',
     'detect.dictionary':'Get Dictionary from Input',getvalueforkey:'Get Dictionary Value',choosefromlist:'Choose from List'};
-  assert.equal(actions.length,36);
+  assert.equal(actions.length,37);
   const steps = actions.map(({WFWorkflowActionIdentifier:a,WFWorkflowActionParameters:p},i)=>{
     const kind = a.replace(/^is\.workflow\.actions\.|^dk\.simonbs\.Scriptable\./,'');
     for (const match of JSON.stringify(p).matchAll(/"OutputUUID":"([^"]+)"/g)) assert.ok(ids.has(match[1]));
@@ -237,21 +237,21 @@ test('the 36 Allowed actions match the readout, resolve variables in order and o
   assert.equal(groups.length,0);
   assert.deepEqual(rows('Allowed'),steps);
   const at=i=>actions[i-1].WFWorkflowActionParameters;
-  assert.match(JSON.stringify(at(17)),/unlock_menu/);
-  assert.equal(at(26).WFDictionaryKey,'choices');
-  assert.equal(at(27).WFInput.Value.OutputUUID,at(26).UUID);
-  assert.equal(at(27).WFChooseFromListActionSelectMultiple,false);
-  assert.match(JSON.stringify(at(17)),/includeDismiss/);
-  assert.equal(at(29).WFInput.Variable.Value.OutputUUID,at(27).UUID);
-  assert.equal(at(29).WFCondition,5);
-  assert.equal(at(29).WFConditionalActionString,'Dismiss');
-  assert.equal(at(35).GroupingIdentifier,at(29).GroupingIdentifier);
-  assert.match(JSON.stringify(at(30)),/begin_unlock/);
-  assert.ok(JSON.stringify(at(30)).includes(at(27).UUID));
+  assert.match(JSON.stringify(at(18)),/unlock_menu/);
+  assert.equal(at(27).WFDictionaryKey,'choices');
+  assert.equal(at(28).WFInput.Value.OutputUUID,at(27).UUID);
+  assert.equal(at(28).WFChooseFromListActionSelectMultiple,false);
+  assert.match(JSON.stringify(at(18)),/includeDismiss/);
+  assert.equal(at(30).WFInput.Variable.Value.OutputUUID,at(28).UUID);
+  assert.equal(at(30).WFCondition,5);
+  assert.equal(at(30).WFConditionalActionString,'Dismiss');
+  assert.equal(at(36).GroupingIdentifier,at(30).GroupingIdentifier);
+  assert.match(JSON.stringify(at(31)),/begin_unlock/);
+  assert.ok(JSON.stringify(at(31)).includes(at(28).UUID));
   // Walk the guard for each selection. The ordinary access branch is unreachable here.
   const effects = choice => {
     const effects = [], open = [true];
-    for (const {WFWorkflowActionIdentifier:id,WFWorkflowActionParameters:p} of actions.slice(27)) {
+    for (const {WFWorkflowActionIdentifier:id,WFWorkflowActionParameters:p} of actions.slice(28)) {
       if (p.WFControlFlowMode === 0) {
         assert.equal(p.WFCondition,5);
         open.push(open.at(-1) && choice !== p.WFConditionalActionString);
