@@ -1,6 +1,33 @@
 # Locked
 
-Action flow for the November 19, 2026 [Locked download](../setup.md), used with OpenHabits Runtime 2.0.0 and lockouts.js. For Jomo integration, select your own session in the three Start Session actions and the Stop Session action below, and in the Stop action in **Allowed**. You can remove those actions if you only use the native Home Screen redirect.
+Start from the November 19, 2026 [Locked download](../setup.md). Keep your existing app-open automation, personal blocking sessions, calendar and alarm actions. If you use Jomo, select your session in its three Start Session actions and its Stop Session action here and in [Allowed](Allowed.md). You can omit those actions for a Home Screen redirect.
+
+## Update an existing copy
+
+1. For the task-block refresh, point the old **Update Lockout Cache** action at **OpenHabits** and retain `fetch_new_cache` as Text input.
+2. In **Route is allow → If CalendarEnd has any value**, find the **End If** following **Run Calendar Alarm Engine**. Insert the following actions immediately after that End If, still inside **If CalendarEnd has any value**. This runs the optional step even without Calendar Alarms. With Calendar Alarms, the expiry event is scheduled first.
+3. Keep the original **If Penalty is Yes** block for the original menu. Custom grants always return false for `penalty`.
+
+| # | Action | Input and output |
+| --- | --- | --- |
+| 1 | Get Dictionary Value | `unlockShortcut` from OpenResult → UnlockShortcut |
+| 2 | If | UnlockShortcut has any value |
+| 3 | If | Names of InstalledShortcuts contains UnlockShortcut |
+| 4 | Get Dictionary Value | `unlockInput` from OpenResult → UnlockInput |
+| 5 | If | UnlockInput has any value |
+| 6 | Run Shortcut | UnlockShortcut with UnlockInput as Text. This calls OpenHabits with a metric batch. |
+| 7 | Otherwise | Alternate path for step 5 |
+| 8 | Run Shortcut | UnlockShortcut with input cleared. This runs a named shortcut. |
+| 9 | End If | Ends step 5 |
+| 10 | Otherwise | Alternate path for step 3 |
+| 11 | Show Notification | Missing unlock shortcut [UnlockShortcut] |
+| 12 | End If | Ends step 3 |
+| 13 | End If | Ends step 2 |
+
+Use the original **OpenResult** magic variable from the first Scriptable call. Select the **Name** property of the existing **InstalledShortcuts** list in step 3. Keep the shortcut name dynamic in steps 6 and 8. An existing active session supplies no CalendarEnd, so opening another protected app skips both the alarm and this step.
+
+## Full action flow
+
 Arrows label magic-variable outputs. All Run Script actions use Run in App: Off.
 The ending calendar alarm uses `calendarEnd` directly, with zero offset; do not
 subtract another minute in the event notes or native actions.
@@ -155,6 +182,23 @@ OTHERWISE
                         ]
                 RUN SHORTCUT: Calendar Alarm Engine
                     Input: None
+            END IF
+            GET DICTIONARY VALUE: unlockShortcut from OpenResult
+                -> UnlockShortcut
+            IF UnlockShortcut has any value
+                IF InstalledShortcuts [Names] contains UnlockShortcut
+                    GET DICTIONARY VALUE: unlockInput from OpenResult
+                        -> UnlockInput
+                    IF UnlockInput has any value
+                        RUN SHORTCUT: UnlockShortcut
+                            Input: UnlockInput (Text)
+                    OTHERWISE
+                        RUN SHORTCUT: UnlockShortcut
+                            Input: None
+                    END IF
+                OTHERWISE
+                    SHOW NOTIFICATION: Missing unlock shortcut [UnlockShortcut]
+                END IF
             END IF
         END IF
     OTHERWISE

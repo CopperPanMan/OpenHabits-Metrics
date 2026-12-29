@@ -14,6 +14,16 @@ Send a JSON **POST** to your deployed `/exec` web app:
 
 Optional `timezone` takes an IANA timezone name. Optional `clientNow` takes an offset-bearing RFC 2822 timestamp, such as `Mon, 05 Oct 2026 14:30:00 +0530`; it supplies the client offset when no valid named timezone is supplied. Clients should send their actual current value. These support floating metric/block evaluation; they do not backdate an arbitrary recording.
 
+## Historical recordings
+
+POST `correction_preview` with `data` containing a `request` object. Send `correction_apply` only after reviewing the returned `preview`. Include the same request and the returned `token` side by side under `data`. Both calls require the ordinary secret. Tokens expire after five minutes or first use. If a response is lost, check the Sheet before trying again.
+
+```json
+{"key":"correction_preview","secret":"YOUR_SECRET","data":{"request":{"operation":"log","day":"2026-10-05","time":"19:20","entries":[["glass_of_water",1],["last_drank"]]}}}
+```
+
+Use `log`, `correct` or `remove`. For removal, supply ID-only tuples. The date is the tracking day. Supply `time` in 24-hour HH:MM for timestamps. See [correction semantics](guides/corrections.md). A successful apply returns `applied: true`, `day` and `pointsDelta`.
+
 ## Supported keys
 
 | Key | Purpose | `data` |

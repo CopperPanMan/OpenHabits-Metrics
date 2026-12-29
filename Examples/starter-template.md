@@ -6,7 +6,7 @@ The [starter configuration](starter-config.json) includes both menu items used i
 
 The published starter is temporarily owned by the maintainer’s personal Google account. Transfer ownership to a neutral Sierra Mille account when available, keeping the existing Sheet and copy link.
 
-1. Create a fresh template Sheet while signed in to the **maintainer account** that will own/share it (prefer a neutral Sierra Mille account). Follow the [manual installation](../Repo%20Docs/setup.md#1-copy-the-starter-sheet) to add the four script files, two HTML files, and [appsscript.json](../appsscript.json) manifest; import the starter JSON and **Save and Apply**.
+1. Create a fresh template Sheet while signed in to the **maintainer account** that will own/share it (prefer a neutral Sierra Mille account). Follow the [manual installation](../Repo%20Docs/setup.md#1-copy-the-starter-sheet) to add the five script files, three HTML files, and [appsscript.json](../appsscript.json) manifest; import the starter JSON and **Save and Apply**.
 2. Confirm Tracking Data contains the nine IDs below. Blocking and Notion are disabled; users add their own rules after the demos.
 3. Test on a private copy with a new secret/deployment. Keep the public template's rows and headers but clear demo recordings from column C onward.
 4. Check current and previous configurations in **_OpenHabits Config** contain only starter settings. Remove personal IDs, API tokens, secrets, deployments, and installed triggers from the public template's bound project. Users create their own credentials/deployment and optional streak trigger after copying.

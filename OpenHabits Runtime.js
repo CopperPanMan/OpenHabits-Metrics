@@ -178,6 +178,133 @@ function validateCache(raw) {
   return c;
 }
 
+// Optional v1 configuration lives in the existing config_snapshot. A missing
+// section keeps the original menu, durations and installed penalty helper.
+function temporaryUnlocks(s) {
+  const cache = s.read("lockoutCache.json");
+  if (cache?.config?.temporaryUnlocks === undefined) return null;
+  const policy = validateCache(cache).config.temporaryUnlocks;
+  if (policy?.version !== 1 || !Array.isArray(policy.items)) throw new Error("Sync temporary unlock settings.");
+  const names = new Set(), ids = new Set();
+  const whole = (n, min) => Number.isSafeInteger(n) && n >= min;
+  return policy.items.map(item => {
+    const name = typeof item?.name === "string" ? item.name.trim() : "";
+    if (!name || /[\r\n]/.test(name) || names.has(name.toLowerCase()) ||
+        typeof item.id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(item.id) ||
+        ids.has(item.id) || typeof item.enabled !== "boolean" ||
+        !whole(item.waitSeconds, 0) || item.waitSeconds > 86400 || !whole(item.accessMinutes, 2) || item.accessMinutes > 1440 ||
+        !whole(item.cooldownMinutes, 0) || item.cooldownMinutes * MINUTE_MS > 8e15) throw new Error("Check temporary unlock settings and sync.");
+    names.add(name.toLowerCase());
+    ids.add(item.id);
+    let shortcut = "", input = "";
+    const hook = item.onUnlock;
+    if (hook !== undefined) {
+      if (hook?.action === "log") {
+        const id = hook.metricID;
+        if (typeof id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(id) ||
+            !Object.prototype.hasOwnProperty.call(cache.metricState.allByID,id) ||
+            cache.metricState.allByID[id]?.found !== true ||
+            !(hook.value === undefined || Number.isFinite(hook.value) ||
+              (typeof hook.value === "string" && hook.value.trim() && !/^\s*=/.test(hook.value)))) {
+          throw new Error("Check the unlock metric and sync.");
+        }
+        shortcut = "OpenHabits";
+        input = JSON.stringify([hook.value === undefined ? [id] : [id,hook.value]]);
+      } else if (hook?.action === "shortcut" && typeof hook.shortcut === "string" &&
+          hook.shortcut.trim() && !/^(allowed|locked|openhabits|openhabits test)$/i.test(hook.shortcut.trim())) {
+        shortcut = hook.shortcut.trim();
+      } else throw new Error("Check the On unlock action and sync.");
+    }
+    return {id:item.id,name,enabled:item.enabled,wait:item.waitSeconds,minutes:item.accessMinutes,
+      cooldown:item.cooldownMinutes,shortcut,input};
+  });
+}
+
+function unlockClock(ms) {
+  return new Date(ms).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
+}
+
+function optionLabel(option) {
+  return option.name + " · " + (option.wait ? "Wait " + option.wait + "s" : "Instant") +
+    " · Up to " + option.minutes + " min";
+}
+
+function nextUnlockTime(state, id) {
+  if (!Object.prototype.hasOwnProperty.call(state.cooldowns || {}, id)) return 0;
+  const entry = state.cooldowns[id];
+  if (!Number.isFinite(date(entry))) throw new Error("Invalid unlock cooldown.");
+  return date(entry);
+}
+
+function unlockMenu(s, now, state = unlockState(s, now), options = temporaryUnlocks(s)) {
+  const choices = [], notes = [];
+  if (date(state.unlockedUntil) > +now) {
+    notes.push("Already unlocked until " + unlockClock(date(state.unlockedUntil)) + ".");
+  } else if (!options) {
+    choices.push("Unlock after 60 seconds", "Penalty unlock after 30 seconds");
+  } else {
+    for (const option of options) {
+      if (!option.enabled) continue;
+      const next = nextUnlockTime(state,option.id);
+      if (next > +now) notes.push(option.name + " available at " + unlockClock(next) + ".");
+      else choices.push(optionLabel(option));
+    }
+  }
+  const message = notes.join("\n");
+  return {choices, prompt:["Temporary Unlocks",message].filter(Boolean).join("\n"),
+    notification:choices.length ? "" : message || "No temporary unlocks enabled."};
+}
+
+function requestUnlock(s, now, label) {
+  const state = unlockState(s, now);
+  const options = temporaryUnlocks(s);
+  const current = unlockMenu(s, now, state, options);
+  if (!current.choices.includes(label)) {
+    return {notification:current.notification || "That option is unavailable. Reopen Allowed."};
+  }
+  if (!options) return beginUnlock(s, now, label === current.choices[0] ? "legitimate_unlock" : "penalty_unlock");
+  const rule = options.find(item => item.enabled && optionLabel(item) === label);
+  if (!rule) return {notification:"Settings changed. Reopen Allowed."};
+  // Taking a request replaces an earlier pending choice. A grant is only
+  // consumed on app_open, never while navigating Allowed.
+  state.unlockType = "configured_v1";
+  state.unlockWait = now.toISOString();
+  state.pendingOption = rule;
+  s.write("lockouts.json", state);
+  const instruction = rule.wait ? "Wait " + rule.wait + " seconds before reopening. Early entry restarts the wait." :
+    "Open a protected app now.";
+  return {notification:rule.name + ". " + instruction + " Claim within 5 minutes once ready."};
+}
+
+function configuredGrant(s, now, state) {
+  const pending = state.pendingOption;
+  const rule = temporaryUnlocks(s)?.find(item => item.enabled && item.id === pending?.id);
+  const elapsed = +now - date(state.unlockWait);
+  const clear = () => { state.unlockType = ""; delete state.pendingOption; };
+  if (!rule || Object.keys(rule).some(k => rule[k] !== pending[k]) || elapsed < 0 ||
+      elapsed > rule.wait * 1000 + 300000 || nextUnlockTime(state,rule.id) > +now) {
+    clear();
+    s.write("lockouts.json",state);
+    return null;
+  }
+  if (elapsed < rule.wait * 1000) {
+    state.unlockWait = now.toISOString();
+    s.write("lockouts.json",state);
+    return {route:"block",notification:"Early entry reset the timer. Wait " + rule.wait + " seconds before reopening."};
+  }
+  // Editor minutes already mean the maximum usable time. Use the same
+  // minute boundary for local reentry, the Clock alarm and the cooldown.
+  const end = (Math.floor(+now / MINUTE_MS) + rule.minutes) * MINUTE_MS;
+  state.unlockedUntil = new Date(end).toISOString();
+  clear();
+  state.cooldowns = Object.fromEntries(Object.entries(state.cooldowns || {}).filter(([,v]) => date(v) > +now));
+  if (rule.cooldown) state.cooldowns[rule.id] = new Date(end + rule.cooldown * MINUTE_MS).toISOString();
+  s.write("lockouts.json",state);
+  return {route:"allow",calendarEnd:state.unlockedUntil,calendarMinutes:rule.minutes,
+    penalty:false,unlockShortcut:rule.shortcut,unlockInput:rule.input,
+    notification:rule.name + " until " + unlockClock(end) + "."};
+}
+
 function appOpen(s, now) {
   const state = unlockState(s, now);
 
@@ -195,6 +322,11 @@ function appOpen(s, now) {
     };
   }
 
+  if (state.unlockType === "configured_v1") {
+    const grant = configuredGrant(s, now, state);
+    if (grant) return grant;
+  }
+
   const rule = Object.prototype.hasOwnProperty.call(
     RULES,
     state.unlockType
@@ -204,7 +336,7 @@ function appOpen(s, now) {
 
   const elapsed = +now - date(state.unlockWait);
 
-  if (rule && elapsed <= 300000) {
+  if (rule && elapsed <= 300000 && !temporaryUnlocks(s)) {
     if (elapsed < rule.wait * 1000) {
       state.unlockWait = now.toISOString();
 
@@ -242,6 +374,7 @@ function appOpen(s, now) {
       route: "allow",
       calendarEnd: state.unlockedUntil,
       calendarMinutes: sessionMinutes,
+      unlockShortcut: "", unlockInput: "",
       penalty,
       notification:
         `${penalty ? "Penalty unlock. " : ""}` +
@@ -260,6 +393,7 @@ function appOpen(s, now) {
 }
 
 function beginUnlock(s, now, type) {
+  if (temporaryUnlocks(s)) return {notification:"Update Allowed to use your configured temporary unlocks."};
   const state = unlockState(s, now);
 
   state.unlockType = type;
@@ -517,6 +651,12 @@ function dispatch(raw, s, now) {
       });
     }
 
+    case "unlock_menu":
+      return unlockMenu(s, now);
+
+    case "begin_unlock":
+      return requestUnlock(s, now, list[1]);
+
     case "begin_legitimate":
       return beginUnlock(s, now, "legitimate_unlock");
 
@@ -669,6 +809,8 @@ async function managedEvaluatorInput(result, title, s, now, readEvents) {
 // Scriptable entry point adds versioned calendar policy to evaluation results.
 async function dispatchManaged(raw, s, now, readEvents = readPresetEvents) {
   if (typeof raw === "string" && raw.trim().startsWith("{")) raw = JSON.parse(raw);
+  if (raw?.op === "unlock_menu") return unlockMenu(s, now);
+  if (raw?.op === "begin_unlock") return requestUnlock(s, now, raw.choice);
   if (raw && typeof raw === "object" && !Array.isArray(raw) && raw.op) return openHabitsRequest(raw, s, now);
   const list = Array.isArray(raw) ? raw : [raw];
   const command = typeof list[0] === "string" ? list[0].trim() : "";
@@ -920,6 +1062,14 @@ function beginRequest(raw, s, now) {
   if (cmd && !Array.isArray(cmd) && "vibrate" in cmd && typeof cmd.vibrate !== "boolean") {
     throw new Error("Vibrate must be a boolean.");
   }
+  if (cmd?.action === "correction_preview" || cmd?.action === "correction_apply") {
+    const {url,secret} = connection(s);
+    const commit = cmd.action === "correction_apply";
+    if (!cmd.request || (commit && !cmd.token)) return problem("Preview the correction first.");
+    return {...done({}),route:"record",url,
+      recordBody:JSON.stringify({key:cmd.action, secret, data:{request:cmd.request,token:cmd.token}}),
+      context:JSON.stringify({correction:cmd.action,url})};
+  }
   if (cmd?.action === "timer_review") {
     if (Object.keys(cmd).length !== 5 || typeof cmd.id !== "string" || typeof cmd.ticket !== "string") {
       throw new Error("Invalid review.");
@@ -974,7 +1124,23 @@ function feedback(reply) {
 }
 
 function finishRecording(s, now, req) {
-  const {entries, url, timer} = object(req.context, "Recording context");
+  const {entries, url, timer, correction} = object(req.context, "Recording context");
+  if (correction) {
+    // A correction is never a live completion or an instruction to run hooks.
+    const reply = object(req.response, "Correction response");
+    if (reply.ok !== true || correction === "correction_preview") return done(reply);
+    if (reply.applied !== true) return problem("Check the Sheet before retrying the correction.");
+    const state = done(reply, "Saved correction for " + reply.day + ".");
+    try {
+      const active = connection(s);
+      if (active.url !== url) throw new Error("Connection changed");
+      return snapshotPlan(state, {...active, clientNow:new Date(+now + offsetMinutes(offset(now)) * 60000)
+        .toUTCString().replace("GMT",offset(now))});
+    } catch (_) {
+      state.notification += " Sync OpenHabits to refresh your menu.";
+      return state;
+    }
+  }
   let reply;
   try {
     reply = object(req.response, "Recording response");
