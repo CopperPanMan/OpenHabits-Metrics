@@ -654,3 +654,21 @@ test('editor and server validate menu settings, and new log items default to com
     assert.throws(()=>e.setState({metricSettings:plain(metrics),loggerMenu:menu}),/Logger Menu/);
   }
 });
+
+test('a missed deadline is quiet for grouped and single entries, but genuine failures stay visible',async()=>{
+  const skip={metricID:'floss',status:'late_no_write',complete:false,errors:[]};
+  const grouped=await runSheet({feedback:true,choose:r=>saveGroup(r,'test'),reply:()=>({
+    ok:true,metricsByID:[skip,{metricID:'rating',status:'written'},{metricID:'note',status:'kept_first'}]
+  })});
+  assert.equal(grouped.calls.length,1);
+  assert.deepEqual(grouped.notifications,[]);
+  const single=await runSheet({request:'v1:[["floss"]]',reply:()=>({ok:true,metricsByID:[skip]})});
+  assert.equal(single.calls.length,1);
+  assert.deepEqual(single.notifications,[]);
+  const bad={metricID:'rating',status:'error',errors:['rejected']};
+  assert.deepEqual(plain(api.failures([['floss'],['rating',4]],{ok:true,metricsByID:[skip,bad]})),['rating (rejected)']);
+  for(const rows of [[],[skip,skip],[{...skip,found:false}],[{...skip,errors:['invalid']}]]){
+    assert.equal(api.failures([['floss']],{ok:true,metricsByID:rows}).length,1);
+  }
+  assert.equal(api.failures([['floss']],{ok:false,metricsByID:[skip]}).length,1);
+});

@@ -16,7 +16,7 @@ function loadEditor() {
     renderAll = () => {};
     publishConfiguredMetrics = () => {};
     globalThis.editor = {
-      customizeUnlocks, unlockMetric, openHabitsTemporaryUnlockIssues_,
+      defaultConfig, unlockMetric, openHabitsTemporaryUnlockIssues_,
       enableLogger, loggerDefault, loggerMenuSummary, newMetric, metricFromRecipe, setFeatureEnabled, setMetricId, setSupportingId,
       generateSupportingId, pointsEnabled, ensureShape, duplicateMetric, duplicateBlock,
       getPromptRanges,

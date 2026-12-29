@@ -2,7 +2,7 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: blue; icon-glyph: code;
 
-const RUNTIME_VERSION = "2.1.1";
+const RUNTIME_VERSION = "2.1.2";
 
 // Clock alarms are scheduled to whole minutes. Advance both the calendar
 // event end and local access expiry so an alarm cannot precede local expiry.
@@ -473,7 +473,7 @@ function prepareCache(s, now, input) {
       if (
         !item ||
         typeof item.metricID !== "string" ||
-        item.status === "error" || item.found === false ||
+        item.status === "error" || item.status === "late_no_write" || item.found === false ||
         (item.errors != null && (!Array.isArray(item.errors) || item.errors.length > 0)) ||
         !Object.prototype.hasOwnProperty.call(
           entries,
@@ -809,7 +809,15 @@ async function managedEvaluatorInput(result, title, s, now, readEvents) {
 // Scriptable entry point adds versioned calendar policy to evaluation results.
 async function dispatchManaged(raw, s, now, readEvents = readPresetEvents) {
   if (typeof raw === "string" && raw.trim().startsWith("{")) raw = JSON.parse(raw);
-  if (raw?.op === "unlock_menu") return unlockMenu(s, now);
+  if (raw?.op === "unlock_menu") {
+    const menu = unlockMenu(s, now);
+    // Only a chooser with a local exit branch may display Dismiss.
+    // Keep it out of the grantable options checked by requestUnlock.
+    if (String(raw.includeDismiss) === "1" && menu.choices.length) {
+      menu.choices.unshift("Dismiss");
+    }
+    return menu;
+  }
   if (raw?.op === "begin_unlock") return requestUnlock(s, now, raw.choice);
   if (raw && typeof raw === "object" && !Array.isArray(raw) && raw.op) return openHabitsRequest(raw, s, now);
   const list = Array.isArray(raw) ? raw : [raw];
@@ -1223,19 +1231,24 @@ function finishRecording(s, now, req) {
     plan.notification ||= "Recording failed. Check the Sheet.";
     return plan;
   }
+  // A confirmed deadline skip resolves this input without recording anything.
   const accepted = new Set();
+  let skipped = 0;
   for (const [id] of entries) {
     const rows = reply.metricsByID.filter(m => m && m.metricID === id);
     const r = rows[0];
-    if (rows.length === 1 && ["written","kept_first","late_overwritten"].includes(r.status) &&
-        r.found !== false && (r.errors == null || (Array.isArray(r.errors) && !r.errors.length))) accepted.add(id);
+    if (rows.length !== 1 || r.found === false ||
+        (r.errors != null && (!Array.isArray(r.errors) || r.errors.length))) continue;
+    if (r.status === "late_no_write") skipped++;
+    else if (["written","kept_first","late_overwritten"].includes(r.status)) accepted.add(id);
   }
-  if (accepted.size !== entries.length) {
+  if (accepted.size + skipped !== entries.length) {
     plan.notification = [plan.notification, "Check the Sheet. Do not repeat confirmed entries."].filter(Boolean).join("\n");
   }
   if (!accepted.size) return plan;
   plan.runCalendarCleanup = true;
-  plan.recordResponse = reply;
+  plan.recordResponse = skipped ? {...reply,
+    metricsByID:reply.metricsByID.filter(r => r?.status !== "late_no_write")} : reply;
   try {
     const active = connection(s);
     if (active.url !== url) throw new Error("Connection changed");

@@ -56,6 +56,10 @@
       metricSettings: [],
       metricFolders: [],
       lockouts: {
+        temporaryUnlocks: {version:1,items:[
+          {id:'quick',name:'Quick Unlock',enabled:true,waitSeconds:0,accessMinutes:2,cooldownMinutes:10},
+          {id:'standard',name:'Standard Unlock',enabled:true,waitSeconds:120,accessMinutes:10,cooldownMinutes:30}
+        ]},
         globals: { barLength: 20, presetCalendarName: 'App Lockout Settings', defaultBlockTimezoneMode: 'fixed', cacheTimezoneMode: 'script' },
         presets: [],
         blockFolders: [],
@@ -1266,13 +1270,6 @@
     return errors;
   }
 
-  function customizeUnlocks() {
-    state.lockouts.temporaryUnlocks = {version:1,items:[
-      {id:'quick',name:'Quick Unlock',enabled:true,waitSeconds:0,accessMinutes:2,cooldownMinutes:10},
-      {id:'standard',name:'Standard Unlock',enabled:true,waitSeconds:120,accessMinutes:10,cooldownMinutes:30}
-    ]};
-  }
-
   function unlockMetric(id) {
     const hook = {action:'log',metricID:id};
     const metric = state.metricSettings.find(m => m.metricID === id);
@@ -1285,18 +1282,13 @@
       'Choose what Allowed offers on iPhone and what Lockouts Client offers in Chrome. Waits, access and cooldowns are separate on each device and Chrome profile. Options that run a Shortcut require iPhone.');
     container.classList.add('temporary-unlocks');
     const policy = state.lockouts.temporaryUnlocks;
-    if (policy === undefined) {
-      container.append(fieldHint('Allowed currently offers the original 60-second and 30-second waits. Customize to start with Quick Unlock and Standard Unlock. Update Allowed and Locked before applying your changes.'),
-        button('Customize unlocks','secondary',() => { customizeUnlocks(); renderAll(); }));
+    if (policy?.version !== 1 || !Array.isArray(policy.items) ||
+        policy.items.some(x => !x || typeof x !== 'object' || Array.isArray(x))) {
+      container.append(fieldHint('Check the imported Temporary Unlocks settings. Reimport a valid list to edit these options.'));
       return container;
     }
-    const reset = button('Use original unlocks','secondary',() => { delete state.lockouts.temporaryUnlocks; renderAll(); });
-    if (policy?.version !== 1 || !Array.isArray(policy.items) || policy.items.some(x => !x || typeof x !== 'object')) {
-      container.append(fieldHint('Invalid options. Fix your imported configuration or restore the original unlocks.'),reset);
-      return container;
-    }
-    container.append(fieldHint('Run Allowed to request access. The wait starts on selection. Access starts on the next eligible app opening and ends on a whole minute, up to 59 seconds early. Each cooldown starts at expiry and covers all protected apps for that option.'));
-    if (!policy.items.some(x => x.enabled)) container.append(fieldHint('Temporary unlocks are off. Normal app protection still applies.'));
+    container.append(fieldHint('Run Allowed to request access. Choose Dismiss to close the menu without starting an unlock. The wait starts when you select an option. Access starts on the next eligible app opening and ends on a whole minute, up to 59 seconds early. Each cooldown starts at expiry and covers all protected apps for that option.'));
+    if (!policy.items.some(x => x.enabled)) container.append(fieldHint('Temporary unlocks are off. Add or enable an option to allow temporary access.'));
     policy.items.forEach((item,index) => {
       const card = toggleSection('', 'unlock-' + item.id, false);
       card.classList.add('unlock-card');
@@ -1373,7 +1365,7 @@
       policy.items.push({id,name:name.replace('unlock','Unlock').replace('_',' '),enabled:true,waitSeconds:60,accessMinutes:10,cooldownMinutes:0});
       sectionOpenState.set('unlock-' + id,true);
       renderAll();
-    }),reset);
+    }));
     container.append(actions,fieldHint('Apply the configuration to the Sheet, then choose Sync OpenHabits on the phone. Update Allowed, Locked and Lockouts Client once. Chrome refreshes options on a new block page within a minute.'));
     return container;
   }
@@ -2249,7 +2241,7 @@
     validateStorageIds(state, fail);
     loggerIssues(fail);
     for (const issue of openHabitsTemporaryUnlockIssues_(state)) {
-      fail(issue.message, validationTarget('blocks',null,issue.field,{unlockIndex:issue.index,action:issue.field ? undefined : 'Use original unlocks'}));
+      fail(issue.message, validationTarget('blocks',null,issue.field,{unlockIndex:issue.index,unlockSection:true}));
     }
     const metricIds = state.metricSettings.map(metric => metric.metricID).filter(Boolean);
     const duplicateMetricIds = metricIds.filter((id, index) => metricIds.indexOf(id) !== index);
@@ -2334,7 +2326,8 @@
       target.dateIndex !== undefined ? card.querySelector(`[data-date-index="${target.dateIndex}"]`) : card;
     const controls = scope ? [...scope.querySelectorAll('[data-field]')].filter(control => control.dataset.field === target.field) : [];
     const action = target.action ? [...card.querySelectorAll('button')].find(control => control.textContent === target.action) : null;
-    let control = controls[target.occurrence || 0] || action || (scope && scope !== card ? scope.querySelector('[data-field]') : null) || (card !== root ? card.firstElementChild : null);
+    const unlockSummary = target.unlockSection ? root.querySelector('.temporary-unlocks > summary') : null;
+    let control = controls[target.occurrence || 0] || action || (scope && scope !== card ? scope.querySelector('[data-field]') : null) || unlockSummary || (card !== root ? card.firstElementChild : null);
     if (control && control.closest('[hidden]')) {
       // Invalid imported IDs can belong to a disabled feature. Let its
       // enable toggle generate a valid ID instead of focusing an invisible field.

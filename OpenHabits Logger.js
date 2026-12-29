@@ -143,11 +143,11 @@ function failures(entries, response) {
   return entries.flatMap(([id]) => {
     const matches = results.filter(r => r && r.metricID === id);
     const row = matches.length === 1 ? matches[0] : null;
-    const accepted = row && (row.status === 'written' || row.status === 'late_overwritten' || row.status === 'kept_first');
-    if (response?.ok === true && accepted && row.found !== false &&
+    const resolved = row && ['written', 'late_overwritten', 'kept_first', 'late_no_write'].includes(row.status);
+    if (response?.ok === true && resolved && row.found !== false &&
         (row.errors === undefined || (Array.isArray(row.errors) && !row.errors.length))) return [];
     const reason = Array.isArray(row?.errors) && row.errors.length ? row.errors.join(', ') :
-      accepted ? 'unconfirmed' : row?.status || 'unconfirmed';
+      resolved ? 'unconfirmed' : row?.status || 'unconfirmed';
     return [id + ' (' + reason + ')'];
   });
 }
@@ -175,7 +175,7 @@ async function submit(entries, env, {menu = false} = {}) {
   }
   const failed = failures(entries, response);
   check(!failed.length, 'Check the Sheet for ' + failed.join(', ') + '. Do not repeat confirmed entries.');
-  return RECORDED;
+  return response.metricsByID.every(row => row?.status === 'late_no_write') ? null : RECORDED;
 }
 
 async function sendTimer(env, command) {

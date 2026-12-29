@@ -148,7 +148,7 @@ def workflow(test=False, timer_id=None, allowed=False):
         end()
         add("exit")
         end()
-        query = add("dictionary", "MenuRequest", WFItems=fields(dict(op="unlock_menu")))
+        query = add("dictionary", "MenuRequest", WFItems=fields(dict(op="unlock_menu", includeDismiss="1")))
         menu = run("Menu", query)
         notice = value("notification", menu, "Unavailable")
         when(notice, 5, "")
@@ -160,10 +160,12 @@ def workflow(test=False, timer_id=None, allowed=False):
         choice = add("choosefromlist", "Choice", WFInput=attachment(options),
                      WFChooseFromListActionPrompt=inline(prompt, "String"), WFChooseFromListActionSelectMultiple=False)
         when(choice, 5, "")
+        when(choice, 5, "Dismiss")
         begin = add("dictionary", "UnlockRequest", WFItems=fields(dict(op="begin_unlock", choice=choice)))
         result = run("Unlock", begin)
         notice = value("notification", result, "Notice")
         add("notification", WFNotificationActionBody=inline(notice, "String"), WFNotificationActionSound=False)
+        end()
         end()
         return finish()
 
