@@ -15,6 +15,7 @@ Keep command names, List positions, response keys, types, and meanings stable. N
 | Native call | Stable return |
 | --- | --- |
 | `app_open` / `["app_open", Shortcut Input]` | Dictionary with `route` Text (`allow`, `block`, `evaluate`), notification Text when appropriate, and existing grant/evaluation fields |
+| `{"op":"app_open_v2","input":"","expiry":"1"}` | Portable Locked. Runtime supplies `evaluatorInput` for evaluation and `runEngine` after a successful expiry write. Use `task_block` input on retry and expiry `0` without Calendar Alarm Engine. |
 | `["evaluator_input", OpenResult, PresetTitle]` | JSON Text for lockouts.js, including `cache` and `presetOverride` |
 | `begin_legitimate` / `begin_penalty` | Dictionary with notification Text. These original requests are unavailable with a custom menu. |
 | `unlock_menu` or `{"op":"unlock_menu"}` | Dictionary with `choices` (list of Text), `prompt` (Text) and `notification` (Text, empty when choices are available) |

@@ -204,17 +204,17 @@ test('Dismiss is first only on the new chooser and can never request access or a
   assert.deepEqual(plain((await menu(d,683)).choices),['Dismiss',d.menu(683).choices[0]]);
 });
 
-test('the 31 Allowed actions match the readout, resolve variables in order and only offer single selection',()=>{
+test('the 36 Allowed actions match the readout, resolve variables in order and only offer single selection',()=>{
   const {execFileSync}=require('node:child_process');
   const actions=JSON.parse(execFileSync('python3',['-B','-c',
     'import json; from tools.build_shortcut import workflow; print(json.dumps(workflow(allowed=True)["WFWorkflowActions"]))'],
     {cwd:path.join(__dirname,'..'),encoding:'utf8'}));
   const ids = new Set(), groups = [];
   const rows = file => Array.from(src('Repo Docs/shortcut-actions/'+file+'.md').matchAll(/^\| (\d+) \| ([^|]+) \|/gm),m=>[Number(m[1]),m[2]]);
-  const names = {gettext:'Text',comment:'Comment',notification:'Show Notification',getmyworkflows:'Get My Shortcuts',
+  const names = {gettext:'Text','text.match':'Match Text',notification:'Show Notification',getmyworkflows:'Get My Shortcuts',
     runworkflow:'Run Shortcut',exit:'Stop This Shortcut',dictionary:'Dictionary',UnifiedRunScriptIntent:'Run Script',
     'detect.dictionary':'Get Dictionary from Input',getvalueforkey:'Get Dictionary Value',choosefromlist:'Choose from List'};
-  assert.equal(actions.length,31);
+  assert.equal(actions.length,36);
   const steps = actions.map(({WFWorkflowActionIdentifier:a,WFWorkflowActionParameters:p},i)=>{
     const kind = a.replace(/^is\.workflow\.actions\.|^dk\.simonbs\.Scriptable\./,'');
     for (const match of JSON.stringify(p).matchAll(/"OutputUUID":"([^"]+)"/g)) assert.ok(ids.has(match[1]));
@@ -237,21 +237,21 @@ test('the 31 Allowed actions match the readout, resolve variables in order and o
   assert.equal(groups.length,0);
   assert.deepEqual(rows('Allowed'),steps);
   const at=i=>actions[i-1].WFWorkflowActionParameters;
-  assert.match(JSON.stringify(at(12)),/unlock_menu/);
-  assert.equal(at(21).WFDictionaryKey,'choices');
-  assert.equal(at(22).WFInput.Value.OutputUUID,at(21).UUID);
-  assert.equal(at(22).WFChooseFromListActionSelectMultiple,false);
-  assert.match(JSON.stringify(at(12)),/includeDismiss/);
-  assert.equal(at(24).WFInput.Variable.Value.OutputUUID,at(22).UUID);
-  assert.equal(at(24).WFCondition,5);
-  assert.equal(at(24).WFConditionalActionString,'Dismiss');
-  assert.equal(at(30).GroupingIdentifier,at(24).GroupingIdentifier);
-  assert.match(JSON.stringify(at(25)),/begin_unlock/);
-  assert.ok(JSON.stringify(at(25)).includes(at(22).UUID));
+  assert.match(JSON.stringify(at(17)),/unlock_menu/);
+  assert.equal(at(26).WFDictionaryKey,'choices');
+  assert.equal(at(27).WFInput.Value.OutputUUID,at(26).UUID);
+  assert.equal(at(27).WFChooseFromListActionSelectMultiple,false);
+  assert.match(JSON.stringify(at(17)),/includeDismiss/);
+  assert.equal(at(29).WFInput.Variable.Value.OutputUUID,at(27).UUID);
+  assert.equal(at(29).WFCondition,5);
+  assert.equal(at(29).WFConditionalActionString,'Dismiss');
+  assert.equal(at(35).GroupingIdentifier,at(29).GroupingIdentifier);
+  assert.match(JSON.stringify(at(30)),/begin_unlock/);
+  assert.ok(JSON.stringify(at(30)).includes(at(27).UUID));
   // Walk the guard for each selection. The ordinary access branch is unreachable here.
   const effects = choice => {
     const effects = [], open = [true];
-    for (const {WFWorkflowActionIdentifier:id,WFWorkflowActionParameters:p} of actions.slice(22)) {
+    for (const {WFWorkflowActionIdentifier:id,WFWorkflowActionParameters:p} of actions.slice(27)) {
       if (p.WFControlFlowMode === 0) {
         assert.equal(p.WFCondition,5);
         open.push(open.at(-1) && choice !== p.WFConditionalActionString);
@@ -264,9 +264,6 @@ test('the 31 Allowed actions match the readout, resolve variables in order and o
   assert.deepEqual(effects(''),[]);
   assert.deepEqual(effects('Quick Unlock · Instant · Up to 2 min'),
     ['dictionary','UnifiedRunScriptIntent','dictionary','getvalueforkey','notification']);
-  assert.equal(rows('Locked').length,13);
-  const edit=src('Repo Docs/shortcut-actions/Locked.md').split('## Full action flow')[1];
-  assert.match(edit,/IF CalendarEnd has any value[\s\S]+RUN SHORTCUT: Calendar Alarm Engine\s+Input: None\s+END IF\s+GET DICTIONARY VALUE: unlockShortcut[\s\S]+RUN SHORTCUT: UnlockShortcut\s+Input: UnlockInput \(Text\)[\s\S]+RUN SHORTCUT: UnlockShortcut\s+Input: None/);
 });
 
 test('cooldown keys never use inherited properties and disabling the feature cancels pending requests',()=>{

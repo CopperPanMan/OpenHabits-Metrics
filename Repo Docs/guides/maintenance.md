@@ -61,7 +61,7 @@ For an installation made before the current metric schema, read [Schema migratio
 
 ### Preset calendar warnings on iOS
 
-If Locked says no calendar named **App Lockout Settings** was found, create that calendar in Apple Calendar and add your presets as all-day events, one per day, with titles matching the editor’s preset names. If the calendar already exists, check that Scriptable can read it in Settings. A custom **Preset Calendar Name** must match the calendar’s name exactly.
+If setup or Locked reports a calendar problem, check **Blocks → Advanced Block Settings → Lockout Calendar Name**. Create one uniquely named writable calendar with that exact name in Apple Calendar and give Scriptable full calendar access. Add the presets as all-day events, one per day. Save and sync again. Older versions of Locked may still point to a fixed calendar, so update all three shortcuts together.
 
 If more than one calendar has the configured name, rename the extras. A calendar-access warning means Scriptable could not list calendars or read events; check its calendar permissions and retry with the phone unlocked. For Chrome, the calendar also needs to be in Google Calendar or shared with the Google account running your Sheet’s Apps Script. See [preset setup](rules.md#different-rules-on-different-days).
 

@@ -14,6 +14,8 @@ Run **OpenHabits Test** with no input on the phone first. Keep that exact name. 
 
 ### Standard build
 
+For app protection, build **OpenHabits**, [Locked](Locked.md) and [Allowed](Allowed.md) from the same checkout. The two optional builds below use the same private signing procedure as OpenHabits. Install the three under their exact names. On iPhone, set up OpenHabits and sync before enabling your app-open automation. Users of a separate blocking app can keep a private [OpenHabits Blocker](OpenHabits%20Blocker.md). The main workflows use no personal app actions, calendar selections or import questions.
+
 From the repository root, use a new directory for each build. The private copy is for personal installation. Review the shortcut before sharing a separate release through iCloud.
 
 ```sh
@@ -23,6 +25,15 @@ python3 -B tools/build_shortcut.py "$build/source/OpenHabits.shortcut"
 plutil -lint "$build/source/OpenHabits.shortcut"
 shortcuts sign --mode people-who-know-me --input "$build/source/OpenHabits.shortcut" --output "$build/OpenHabits.shortcut"
 open "$build/OpenHabits.shortcut"
+
+# Optional app protection
+python3 -B tools/build_shortcut.py --locked "$build/source/Locked.shortcut"
+python3 -B tools/build_shortcut.py --allowed "$build/source/Allowed.shortcut"
+for name in Locked Allowed; do
+  plutil -lint "$build/source/$name.shortcut" &&
+  shortcuts sign --mode people-who-know-me --input "$build/source/$name.shortcut" --output "$build/$name.shortcut" &&
+  open "$build/$name.shortcut"
+done
 ```
 
 A normal first launch installs **OpenHabits Runtime**, **OpenHabits Logger** and **lockouts**. The [bootstrap](../../Inline%20Scriptable/OpenHabits%20Bootstrap.js) is a build template. Use the generated workflow so the source bundle is present. On later manual launches it validates embedded scripts and backs up changed copies before replacing them. Rebuild after editing managed source.

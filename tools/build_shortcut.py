@@ -56,13 +56,13 @@ def fields(items):
         for k, v in items.items()]}}
 
 
-def workflow(test=False, timer_id=None, allowed=False):
+def workflow(test=False, timer_id=None, allowed=False, locked=False):
     name = "OpenHabits Test" if test else "OpenHabits"
     workflow_name = name if timer_id is None else "Toggle Timer Template" + (" Test" if test else "")
-    if allowed:
-        if test or timer_id is not None:
-            raise ValueError("Build Allowed separately for the installed OpenHabits Runtime")
-        workflow_name = "Allowed"
+    if allowed or locked:
+        if test or timer_id is not None or (allowed and locked):
+            raise ValueError("Build Locked or Allowed separately for the installed OpenHabits Runtime")
+        workflow_name = "Allowed" if allowed else "Locked"
     actions = []
     groups = []
 
@@ -93,15 +93,18 @@ def workflow(test=False, timer_id=None, allowed=False):
             params["WFConditionalActionString"] = text
         add("conditional", **params)
 
-    def end():
-        add("conditional", WFControlFlowMode=2, GroupingIdentifier=groups.pop())
+    def otherwise():
+        add("conditional", WFControlFlowMode=1, GroupingIdentifier=groups[-1])
 
-    def run(label, request=None):
+    def end():
+        return add("conditional", WFControlFlowMode=2, GroupingIdentifier=groups.pop())
+
+    def run(label, request=None, script=None):
         params = dict(AppIntentDescriptor=SCRIPTABLE, OpenWhenRun=False, ShowWhenRun=False)
         if request is None:
             params.update(source="javaScript", javaScript=bundle(name))
         else:
-            runtime = name + " Runtime"
+            runtime = script or name + " Runtime"
             params.update(inputType="json", json=inline(request), text=attachment(request),
                           savedScript={"identifier": runtime, "symbol": {"systemName": "curlybraces"},
                                        "title": {"key": runtime}})
@@ -127,21 +130,142 @@ def workflow(test=False, timer_id=None, allowed=False):
                     WFWorkflowHasOutputFallback=False, WFWorkflowHasShortcutInputVariables=True,
                     WFWorkflowMinimumClientVersion=3010, WFWorkflowMinimumClientVersionString="3010",
                     WFQuickActionSurfaces=[], WFWorkflowTypes=["WFWorkflowTypeShowInSearch"],
-                    WFWorkflowInputContentItemClasses=["WFStringContentItem", "WFDictionaryContentItem"],
+                    WFWorkflowInputContentItemClasses=["WFStringContentItem", "WFDictionaryContentItem"] +
+                    (["WFAppContentItem"] if locked else []),
                     WFWorkflowOutputContentItemClasses=["WFDictionaryContentItem"],
                     WFWorkflowIcon=dict(WFWorkflowIconGlyphNumber=59649, WFWorkflowIconStartColor=463140863))
 
+    def text(label, content):
+        return add("gettext", label, WFTextActionText=content)
 
-    if allowed:
-        # Preserve the nonempty-input route called by Locked. Any personal
-        # blocking-app action stays device-specific and is marked in place.
-        raw = add("gettext", "InputText", WFTextActionText=inline({"Type": "ExtensionInput"}, "String"))
-        when(raw, 5, "")
-        add("comment", WFCommentActionText="Optional: stop your personal blocking session here.")
-        add("notification", WFNotificationActionBody=inline(raw, "String"), WFNotificationActionSound=False)
-        timer_name = add("gettext", "TimerName", WFTextActionText="Start Screen Time Timer")
+    def installed_names():
         names = add("getmyworkflows", "InstalledShortcuts")
         names["Aggrandizements"] = [dict(PropertyName="Name", Type="WFPropertyVariableAggrandizement")]
+        return names
+
+    def exact_name(names, shortcut):
+        # Similar names (e.g. a separate test copy) must not opt a user in.
+        return add("text.match", shortcut.replace(" ", "") + "Match", WFInput=attachment(names, "String"),
+                   WFMatchTextPattern="(?m)^" + shortcut + "$")
+
+    def call(target, payload=None):
+        if isinstance(target, str):
+            target = text(target.replace(" ", "") + "Name", target)
+        args = {} if payload is None else {"WFInput": attachment(payload, "String")}
+        add("runworkflow", WFWorkflowName=attachment(target, "String"), WFWorkflow=attachment(target, "String"),
+            WFShowWorkflow=False, **args)
+
+    def blocker(found, command):
+        when(found, 100)
+        call("OpenHabits Blocker", text("BlockerCommand", command))
+        end()
+
+    def notify(message):
+        add("notification", WFNotificationActionBody=message, WFNotificationActionSound=False)
+
+    if locked:
+        raw = text("InputText", inline({"Type": "ExtensionInput"}, "String"))
+        names = installed_names()
+        helper = exact_name(names, "OpenHabits Blocker")
+        engine = exact_name(names, "Calendar Alarm Engine")
+        when(engine, 100)
+        text("WithExpiry", "1")
+        otherwise()
+        text("WithoutExpiry", "0")
+        expiry = dict(end(), OutputName="If Result")
+        request = add("dictionary", "OpenRequest", WFItems=fields(
+            dict(op="app_open_v2", input=raw, expiry=expiry)))
+        opened = run("OpenResult", request)
+        route = value("route", opened, "Route")
+
+        when(route, 4, "evaluate")
+        evaluation = run("Evaluation", value("evaluatorInput", opened, "EvaluatorInputJSON"), "lockouts")
+        status = value("status", evaluation, "Status")
+        when(status, 4, "blocked")
+        block = value("block", evaluation, "Block")
+        message = value("message", block, "BlockMessage")
+        kind = value("type", block, "BlockType")
+        when(raw, 5, "task_block")
+        blocker(helper, "block")
+        add("pausemusic", WFPlayPauseBehavior="Pause")
+        redirect = value("shortcut", evaluation, "BlockShortcut")
+        target = value("name", redirect, "ShortcutName")
+        when(target, 5, "")
+        call(target, value("input", redirect, "BlockShortcutInput"))
+        otherwise()
+        add("returntohomescreen")
+        end()
+        notify(inline(message, "String"))
+        when(kind, 4, "task_block")
+        call("OpenHabits", text("Refresh", "fetch_new_cache"))
+        call("Locked", text("Retry", "task_block"))
+        end()
+        otherwise()
+        when(kind, 5, "task_block")
+        notify(inline(message, "String"))
+        end()
+        end()
+        add("exit")
+        end()
+        when(status, 4, "allowed")
+        notice = value("message", value("ui", evaluation, "UI"), "AllowedMessage")
+        when(notice, 5, "")
+        text("Message", inline(notice, "String"))
+        otherwise()
+        text("DefaultMessage", "Apps are allowed.")
+        end_message = dict(end(), OutputName="If Result")
+        call("Allowed", end_message)
+        add("exit")
+        end()
+        # A missing or malformed evaluator response cannot grant access.
+        blocker(helper, "block")
+        add("pausemusic", WFPlayPauseBehavior="Pause")
+        add("returntohomescreen")
+        notify("OpenHabits: lockout evaluation failed.")
+        add("exit")
+        end()
+
+        when(route, 4, "allow")
+        blocker(helper, "allow")
+        when(value("calendarEnd", opened, "CalendarEnd"), 100)
+        when(value("penalty", opened, "Penalty"))
+        when(names, 99, "Log Screen Time Lock Off")
+        call("Log Screen Time Lock Off")
+        end()
+        end()
+        when(value("runEngine", opened, "RunEngine"))
+        call("Calendar Alarm Engine")
+        end()
+        target = value("unlockShortcut", opened, "UnlockShortcut")
+        when(target, 100)
+        when(names, 99, inline(target, "String"))
+        payload = value("unlockInput", opened, "UnlockInput")
+        when(payload, 100)
+        call(target, payload)
+        otherwise()
+        call(target)
+        end()
+        otherwise()
+        notify(inline(target, "String", "Missing unlock shortcut: "))
+        end()
+        end()
+        end()
+        otherwise()
+        blocker(helper, "block")
+        add("pausemusic", WFPlayPauseBehavior="Pause")
+        add("returntohomescreen")
+        end()
+        notify(inline(value("notification", opened, "OpenNotification"), "String"))
+        add("exit")
+        return finish()
+
+    if allowed:
+        raw = add("gettext", "InputText", WFTextActionText=inline({"Type": "ExtensionInput"}, "String"))
+        when(raw, 5, "")
+        names = installed_names()
+        blocker(exact_name(names, "OpenHabits Blocker"), "allow")
+        add("notification", WFNotificationActionBody=inline(raw, "String"), WFNotificationActionSound=False)
+        timer_name = add("gettext", "TimerName", WFTextActionText="Start Screen Time Timer")
         when(names, 99, inline(timer_name, "String"))
         add("runworkflow", WFWorkflowName=attachment(timer_name),
             WFWorkflow=attachment(timer_name), WFShowWorkflow=False)
@@ -274,7 +398,8 @@ if __name__ == "__main__":
     parser.add_argument("--test", action="store_true", help="Use a separate test launcher and scripts")
     parser.add_argument("--timer-id", help="Build the optional Toggle Timer Template for this menu item ID")
     parser.add_argument("--allowed", action="store_true", help="Build the optional Allowed shortcut")
+    parser.add_argument("--locked", action="store_true", help="Build the optional Locked shortcut")
     args = parser.parse_args()
-    result = workflow(args.test, args.timer_id, args.allowed)
+    result = workflow(args.test, args.timer_id, args.allowed, args.locked)
     args.output.write_bytes(plistlib.dumps(result, fmt=plistlib.FMT_BINARY))
     print(f'Built {len(result["WFWorkflowActions"])} action records in {args.output}')

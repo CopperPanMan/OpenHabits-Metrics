@@ -42,6 +42,12 @@ notification. Native action errors/timeouts can terminate before any result;
 there is no additional native error-handling ladder. The snapshot's `ok` field
 is an existing server contract, not a runtime success flag.
 
+## Lockout calendar and optional blocker
+
+Use `{"op":"app_open_v2","input":"","expiry":"1"}` from [Locked](shortcut-actions/Locked.md). Only the internal retry uses input `task_block`. For an evaluation, pass the returned `evaluatorInput` JSON directly to **lockouts**. Runtime reads the current preset from the configured calendar itself. Setup and manual sync check for one writable calendar when block rules exist. Background refresh and ordinary logging skip the check.
+
+Use expiry `1` when Calendar Alarm Engine is installed, otherwise `0`. On the first grant only, Runtime saves the timed event in the same calendar and returns `runEngine: true` after success. A failed write preserves local expiry and warns the user. Older `app_open` clients keep their existing event handling. [OpenHabits Blocker](shortcut-actions/OpenHabits%20Blocker.md) is an optional local shortcut with two Text commands, `block` and `allow`.
+
 ## Expected-preset registry
 
 The managed entry point (`dispatchManaged`) reads the configured Apple Calendar
@@ -122,7 +128,7 @@ than 9/19 minutes. `calendarMinutes` describes that nominal duration; use
 `calendarEnd` for the actual event end. The notification formats the actual
 deadline. No extra -1-minute offset belongs in the alarm notes.
 
-When a protected app reopens during that grant, `app_open` returns `route: "allow"` and omits `calendarEnd`. Locked checks **CalendarEnd has any value** before logging a penalty or creating the expiry event. Reopening the app therefore uses the existing deadline and skips both actions.
+Reentry returns `route: "allow"` without a new `calendarEnd`. It reuses the existing deadline and skips both the expiry event and any one-time grant action.
 
 Example: a legitimate grant at 12:00:37 previously expired locally at 12:20:37,
 while the corresponding Clock time was 12:20. The new shared deadline is 12:19:00.

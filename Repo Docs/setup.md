@@ -78,7 +78,7 @@ You can inspect the code under **Extensions → Apps Script** and remove the scr
 
 Only **OpenHabits** is required for logging, timers, local sync and feedback. This build uses the iOS 27 Scriptable action. The previous iCloud links still contain the separate shortcuts. Until a signed release is published, follow the [Mac build and import instructions](shortcut-actions/OpenHabits.md). Keep the exact shortcut name because the menu calls it back.
 
-For app protection, also install [Locked](https://www.icloud.com/shortcuts/8e69881cff2d4c43a0194003c1cb86c7) and [Allowed](https://www.icloud.com/shortcuts/6f039200e4e146789659301e609f085a). In Locked, change the **Run Shortcut** target from **Update Lockout Cache** to **OpenHabits**, keeping the text input `fetch_new_cache`. The iCloud copies have the original unlock menu. Before enabling [custom unlocks](guides/ios-lockouts.md#temporary-unlocks), update [Allowed](shortcut-actions/Allowed.md) and [Locked](shortcut-actions/Locked.md) once. See [app protection](guides/ios-lockouts.md) and [Calendar Alarms integration](guides/calendar-alarms.md) for optional setup.
+For app protection, add [Locked](shortcut-actions/Locked.md) and [Allowed](shortcut-actions/Allowed.md) from the [same build](shortcut-actions/OpenHabits.md#standard-build). Older iCloud copies use fixed unlocks and saved calendar selections. Set up OpenHabits first, choose your [lockout calendar](guides/ios-lockouts.md#install-and-connect) and sync. No import questions or personal blocking-app actions are required. See [app protection](guides/ios-lockouts.md) and [Calendar Alarms integration](guides/calendar-alarms.md) for optional setup.
 
 ## 4. Connect OpenHabits
 

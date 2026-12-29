@@ -8,14 +8,16 @@ Start with one app and the day-plan example below. After it works, expand the ap
 
 ## Install and connect
 
-Complete [setup](../setup.md). Install [Locked and Allowed](../setup.md#3-install-the-iphone-shortcuts). In Locked, change the **Run Shortcut** target **Update Lockout Cache** to **OpenHabits**. Keep its `fetch_new_cache` input. Run **OpenHabits** and choose **Sync OpenHabits**. Confirm the Runtime and lockouts scripts are present before enabling automations.
+Complete [setup](../setup.md). Install **OpenHabits**, **Locked** and **Allowed** from the [same build](../shortcut-actions/OpenHabits.md#standard-build). Run **OpenHabits** once before enabling automations. When upgrading, preserve your existing automation and remove any direct blocking-app calls from the main shortcuts by replacing their actions with the new release.
+
+Create one writable calendar named **App Lockout Settings** in Apple Calendar, or enter its exact name under **Blocks → Advanced Block Settings → Lockout Calendar Name**. The same calendar holds all-day presets and optional timed expiry events. Save the configuration in the Sheet and choose **Sync OpenHabits**. Approve Scriptable calendar access. With block rules configured, setup and manual sync warn about missing, duplicate or read-only calendars. Check the warning before enabling automation. The configuration still syncs.
 
 ## 1. Require a day plan before social apps
 
 1. In the Config Editor, add a **Timestamp** metric called **Day Plan**, with ID `day_plan`, keeping the first recording of the day. Apply the configuration to the Sheet.
-2. Create **Log Day Plan** with **Text** containing `[["day_plan"]]` and **Run Shortcut → OpenHabits** with that text as input. Leave it unlogged for the first protection test.
-3. Add a block using **Require completed metrics**, selecting `day_plan`. For this first test, use a full-day window (`00:00`–`00:00`), create a preset named `everyday` and assign it to the block, and set the message to “Plan your day, then run Log Day Plan to unlock.”
-4. In Apple Calendar, create an all-day event titled `everyday` in **App Lockout Settings**, starting today and repeating daily. On iOS a day with no preset has no blocks.
+2. In **Logger Menu**, add a menu item for **Day Plan**. Leave it unlogged for the first protection test.
+3. Add a block using **Require completed metrics**, selecting `day_plan`. For this first test, use a full-day window (`00:00`–`00:00`), create a preset named `everyday` and assign it to the block, and set the message to “Plan your day, then log Day Plan in OpenHabits to unlock.”
+4. In the lockout calendar, create an all-day event titled `everyday`, starting today and repeating daily. On iOS a day with no preset has no blocks.
 5. **Save and Apply**, then choose **Sync OpenHabits**.
 
 This uses a new metric so the earlier demos do not accidentally satisfy the rule. You can change the block's hours after testing.
@@ -26,7 +28,7 @@ This uses a new metric so the earlier demos do not accidentally satisfy the rule
 <details>
 <summary><strong>iOS 27 and newer</strong></summary>
 
-Open **Locked** in the Shortcut editor. Expand its included **When App Is Opened** automation, select your protected apps, and enable it to run immediately. Start with one app you can safely use for testing.
+If your imported **Locked** shortcut includes a **When App Is Opened** automation, select your protected apps there and enable it to run immediately. Start with one app you can safely use for testing.
 
 If your installed copy has no included automation, create an **App → Is Opened → Run Immediately** personal automation that runs **Locked**, using the same steps described for iOS 26 below.
 
@@ -49,13 +51,13 @@ Open the protected app once with the phone unlocked and approve permissions. If 
 ## 3. Verify both outcomes
 
 - **Before logging Day Plan:** open the protected app. It should send you Home and show your block message.
-- **After logging Day Plan** run Log Day Plan, confirm its Sheet timestamp, then reopen the app. OpenHabits refreshes local state after recording. Use **Sync OpenHabits** if needed.
+- **After planning** choose **Day Plan** in OpenHabits, confirm the timestamp in your Sheet and reopen the app. OpenHabits refreshes local state after recording. Use **Sync OpenHabits** if needed.
 
 If either outcome fails, check that the automation is enabled, the rule references `day_plan`, today’s all-day preset event is `everyday`, and the cache has been refreshed. [Troubleshooting](maintenance.md#troubleshooting) covers connection and file errors.
 
 ## Everyday use
 
-Keep **Log Day Plan** somewhere convenient, such as a widget or Home Screen icon. Each new tracking day, your apps stay protected until you finish planning and log it. The starter's tracking day begins at 05:00; [Late Extension Hours](maintenance.md#timezone-settings) controls that boundary.
+Keep **OpenHabits** somewhere convenient, such as a widget or Home Screen icon. Each new tracking day, your apps stay protected until you finish planning and log it. The starter's tracking day begins at 05:00; [Late Extension Hours](maintenance.md#timezone-settings) controls that boundary.
 
 You do not need to reopen the configurator every day. Log your metrics normally; OpenHabits updates the local cache, and the app-open automation checks access whenever you enter a protected app.
 
@@ -70,8 +72,8 @@ Run **Allowed** without input. Choose an option, leave the protected app closed 
 
 Choose **Dismiss** at the top of the list to leave without starting an unlock or changing any pending request. For first-time setup, follow these steps.
 
-1. Use the Config Editor and `SetupV2.gs` from this release. Update the bound Apps Script project and its existing deployment. [Rebuild OpenHabits](../shortcut-actions/OpenHabits.md) and run it to install the updated **OpenHabits Runtime**. The 93 native actions are unchanged.
-2. Update [Allowed](../shortcut-actions/Allowed.md) to show the synced list and [Locked](../shortcut-actions/Locked.md) to handle the optional action on a new grant. The previous iCloud downloads contain the original menu. Keep your personal automation, blocking app and calendar choices.
+1. Use the current Config Editor and an Apps Script deployment that supports temporary unlocks. [Rebuild OpenHabits](../shortcut-actions/OpenHabits.md) and run it to install the updated **OpenHabits Runtime**. The 93 native actions are unchanged.
+2. Update [Allowed](../shortcut-actions/Allowed.md) and [Locked](../shortcut-actions/Locked.md) together. Confirm the app-open automation runs **Locked**. Move any blocking-app session actions into your optional helper.
 3. Open **Blocks → Temporary Unlocks** in the Config Editor. New configurations and imports without an unlock list start with these editable options. Existing lists keep their order and settings.
 
 | Option | Wait | Access up to | Cooldown after access ends | On unlock |
@@ -106,7 +108,7 @@ For an expiry alarm that sends you Home while an app is still open, use [Calenda
 A duration rule needs recorded app time. OpenHabits does not read Apple's Screen Time totals.
 
 1. Add an additive duration metric such as `screen_time`. Under **Logger Menu**, create a timer for just that metric. You can hide it. Save, apply and sync. Duplicate the [Toggle Timer Template](timers.md#optional-native-timer-template) as **Toggle Screen Time Timer**. Set its first **Text** to the timer's **Menu Item ID**. If reusing an existing shortcut, update its actions before sending `start_overwrite`.
-2. Create **Start Screen Time Timer** with a Text action containing `start_overwrite`, then a Run Shortcut action calling **Toggle Screen Time Timer** with that Text as input. This starts a fresh interval at each new allowed app session, recovering from a missed stop. Inside **Allowed**, confirm or configure its Run Shortcut action to run **Start Screen Time Timer** when access is allowed. Keep that helper name so Allowed's included action finds it. The [helper readouts](../shortcut-actions/Toggle%20Timer%20Template.md#screen-time-helper-readouts) show the complete start and stop flows.
+2. Create **Start Screen Time Timer** with a Text action containing `start_overwrite`, then a Run Shortcut action calling **Toggle Screen Time Timer** with that Text as input. This starts a fresh interval at each new allowed app session, recovering from a missed stop. Allowed finds the helper by its exact name. The [helper readouts](../shortcut-actions/Toggle%20Timer%20Template.md#screen-time-helper-readouts) show the complete start and stop flows.
 3. Create **Stop Screen Time Timer** with a Run Shortcut action calling **Toggle Screen Time Timer** with input `stop`. Create an **App → Is Closed → Run Immediately** automation, select all of your protected apps, and have it run **Stop Screen Time Timer** whenever any of those apps closes.
 4. In **Locked**'s temporary-grant branch (`Route is allow`), also call **Start Screen Time Timer** if temporary sessions should count toward the allowance. That branch bypasses Allowed.
 5. Test a short allowed app session, close the app, and verify the elapsed duration appears in the Sheet. Then add a **Screen-time limit** rule referencing `screen_time`, with the allowance and hours you want. Apply and refresh the cache.
@@ -127,6 +129,6 @@ The runtime stores its registry in `presetRegistry.json` beside the other state 
 
 ## Optional blocking app
 
-Locked and Allowed contain Comment placeholders where you can start or stop a session in a blocking app of your choice. Add that app's native actions if you want another enforcement layer; no particular blocking app is required.
+Create [OpenHabits Blocker](../shortcut-actions/OpenHabits%20Blocker.md) to start your blocking session on `block` and stop it on `allow`. The three main shortcuts detect this helper by name. Leave it out if you only want the Home Screen redirect.
 
 The app-open automation acts when you enter an app. Continuous enforcement and returning you Home at a temporary session's deadline need the optional blocking-app or Calendar Alarms setup above. [Chrome website protection](chrome.md) applies Metrics rules on your computer.
