@@ -288,7 +288,15 @@ test('config_snapshot includes reminder state for every snapshot metric and pres
   assert.deepEqual(Array.from(snapshot.warnings), []);
 });
 
-test('per-block screen-time metric needs no global IDs and a higher rationing endpoint releases the cap early', async () => {
+test('per-block screen-time metric needs no global IDs and a higher rationing endpoint releases the cap early', async t => {
+  // The fixture models Apps Script running in GMT. Local Date constructors
+  // used for window boundaries must match the mocked Session and Utilities.
+  const previousTimezone = process.env.TZ;
+  process.env.TZ = 'UTC';
+  t.after(() => {
+    if (previousTimezone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousTimezone;
+  });
   const server = loadAppsScript();
   const client = vm.createContext({ Date, Intl });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'lockouts.js'), 'utf8').replace(/await main\(\);\s*$/, ''), client);

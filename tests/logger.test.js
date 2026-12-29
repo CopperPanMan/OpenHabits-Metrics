@@ -9,6 +9,8 @@ const { loggerCommandText } = require('../docs/shortcut-qr');
 const source = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const logger = source('OpenHabits Logger.js');
 const api = vm.createContext({ Date, JSON });
+const runtime = vm.createContext({ Date, JSON });
+vm.runInContext(source('OpenHabits Runtime.js').replace(/await main\(\);\s*$/, ''),runtime);
 vm.runInContext(logger.slice(0, logger.indexOf("if (typeof Script !==")), api);
 const plain = value => JSON.parse(JSON.stringify(value));
 const metrics = [
@@ -105,7 +107,7 @@ test('new default logger goes from editor to snapshot to a Sheet write, with no 
   const env = phone();
   env.files['lockoutCache.json'] = cache;
   env.run = async (name, input) => {
-    assert.equal(name, 'Insights');
+    assert.equal(name, 'OpenHabits');
     return JSON.stringify(f.post(JSON.parse(input)));
   };
   await api.dispatch({action:'log', id:'done'}, env);
@@ -119,9 +121,11 @@ function phone() {
   const cache = setup({version: 1, items}).post(null, 'config_snapshot');
   cache.lastUpdated = cache.generatedAtISO = now.toISOString();
   cache.virtualDay.timezoneOffsetRFC2822 = '';
-  const files = {'lockoutCache.json':cache, 'timerStates.json':{private:42}};
+  const files = {'lockoutCache.json':cache, 'timerStates.json':{private:42}, 'settings.json':{webAppId:'test',openHabitsSecret:'fixture'}};
+  const effects = [];
+  const post = entries => ({ok:true,metricsByID:entries.map(([metricID])=>({metricID,status:'written'}))});
   return {
-    calls, writes, files, cache, now: () => now,
+    calls, writes, files, cache, effects, post, now: () => now,
     advance(seconds) { now = new Date(+now + seconds * 1000); },
     store: {
       read: file => files[file] ? plain(files[file]) : null,
@@ -131,8 +135,22 @@ function phone() {
     choose: () => { throw Error('Unexpected menu'); },
     async run(name, input) {
       calls.push([name,input]);
-      if (name === 'Insights' && input) return JSON.stringify({ok:true,
-        metricsByID: JSON.parse(input).map(([metricID]) => ({metricID, status:'written'}))});
+      if (name === 'OpenHabits' && input && input !== 'fetch_new_cache') {
+        const data = JSON.parse(input);
+        if (data.action === 'settings') return;
+        if (['timer','timer_review'].includes(data.action)) {
+          let plan = runtime.openHabitsRequest({op:'begin',input},this.store,now);
+          if (plan.timerHook) effects.push([plan.timerHook,plan.timerInput]);
+          if (plan.route === 'record') {
+            const entries = JSON.parse(plan.recordBody).data;
+            effects.push(['record',JSON.stringify(entries)]);
+            plan = runtime.openHabitsRequest({op:'record_response', context:plan.context,response:this.post(entries)},this.store,now);
+          }
+          return JSON.stringify(plan.result);
+        }
+        return JSON.stringify({ok:true, metricsByID: (data.entries instanceof Array ? data.entries : data)
+          .map(([metricID]) => ({metricID, status:'written'}))});
+      }
     }
   };
 }
@@ -156,10 +174,11 @@ test('editor commands still reach the synced item after it is renamed and moved'
   await api.dispatch(toggle, p);
   await api.dispatch(weight, p);
   assert.deepEqual(p.calls, [
-    ['Insights', '[["floss"],["rating",8],["note","Good day"]]'],
-    ['Insights', '[["reading","00:01:15"]]'],
+    ['OpenHabits', '[["floss"],["rating",8],["note","Good day"]]'],
+    ['OpenHabits', toggle], ['OpenHabits', toggle],
     ['Log Weight', 'lb']
   ]);
+  assert.deepEqual(p.effects,[['record','[["reading","00:01:15"]]']]);
 });
 
 test('fresh completion uses primary metric only, stable ordering, no ranking, no stale badges', () => {
@@ -189,7 +208,7 @@ test('Floss check-in cancels cleanly and sends one escaped batch after a pause',
     return {id:row.item.id, answers:{rating:'0',note}};
   };
   await api.dispatch('{"action":"log","id":"night"}', p);
-  assert.deepEqual(p.calls, [['Insights', JSON.stringify([['floss'],['rating',0],['note',note]])]]);
+  assert.deepEqual(p.calls, [['OpenHabits', JSON.stringify([['floss'],['rating',0],['note',note]])]]);
   assert.deepEqual(p.writes, []);
 });
 
@@ -206,7 +225,7 @@ test('direct calls bypass menu, custom shortcut owns its recording, invalid inpu
   await api.dispatch({action:'shortcut',id:'health'},p);
   await api.dispatch({action:'settings'},p);
   assert.deepEqual(p.calls, [
-    ['Insights','[["rating",8.5]]'], ['Insights','[["water",1]]'], ['Log Weight','lb'], ['Insights',undefined]
+    ['OpenHabits','[["rating",8.5]]'], ['OpenHabits','[["water",1]]'], ['Log Weight','lb'], ['OpenHabits','{"action":"settings"}']
   ]);
 });
 
@@ -218,8 +237,8 @@ test('missing or stale sync does not claim success and a published menu supersed
   assert.equal(api.readModel(p).preview,true);
   await assert.rejects(api.dispatch({action:'sync'},p),/No new snapshot/);
   p.run = async (name, input) => {
-    assert.equal(name,'Update Lockout Cache');
-    assert.equal(input,undefined);
+    assert.equal(name,'OpenHabits');
+    assert.equal(input,'fetch_new_cache');
     p.cache.generatedAtISO = new Date(+p.now()+1000).toISOString();
     p.cache.loggerMenu = {...menu, items:[]};
   };
@@ -240,54 +259,55 @@ test('partial success and missing replies never replay additive entries', async 
 });
 
 const timer = (p, id, command) => api.dispatch({action:'timer', id, command}, p);
-test('independent timers, overwrite, explicit no-ops, hook intervals and acknowledgements stay isolated', async () => {
+test('timer commands and menu share native state, hooks, overwrite and independent acknowledgements', async () => {
   const p = phone();
   await timer(p,'work','start');
   await timer(p,'work','start');
   await timer(p,'read','toggle');
-  assert.deepEqual(p.calls.map(c=>c[0]),['Start focus']);
+  assert.deepEqual(p.effects.map(c=>c[0]),['Start focus']);
   p.advance(45);
   await timer(p,'work','start_overwrite');
   p.advance(60);
+  p.choose = model => {
+    assert.equal(model.items.find(r=>r.item.id==='work').running,true);
+    return {id:'work'};
+  };
+  await api.dispatch('',p);
   await timer(p,'work','stop');
-  await timer(p,'work','stop');
-  assert.deepEqual(p.calls.map(c=>c[0]),['Start focus','Start focus','Log interval','Insights']);
-  assert.equal(JSON.parse(p.calls[2][1]).elapsedSeconds,60);
-  assert.equal(p.calls[3][1],'[["work_time","00:01:00"]]');
-  assert.equal(p.files['loggerTimers.json'].work_time.pendingSeconds,0);
+  assert.deepEqual(p.effects.map(c=>c[0]),['Start focus','Start focus','Log interval','record']);
+  assert.equal(JSON.parse(p.effects[2][1]).elapsedSeconds,60);
+  assert.equal(p.effects[3][1],'[["work_time","00:01:00"]]');
+  assert.equal(p.files['timerStates.json'].work_time_pendingSeconds,0);
   await timer(p,'read','toggle');
-  assert.equal(p.calls.at(-1)[1],'[["reading","00:01:45"]]');
-  assert.deepEqual(p.files['timerStates.json'],{private:42});
-  assert.deepEqual([...new Set(p.writes)],['loggerTimers.json']);
+  assert.equal(p.effects.at(-1)[1],'[["reading","00:01:45"]]');
+  assert.equal(p.files['timerStates.json'].private,42);
+  assert.deepEqual([...new Set(p.writes)],['timerStates.json']);
 });
 
 test('unconfirmed time survives another session, hooks exclude pending seconds and retry requires review', async () => {
   const p = phone();
-  const original = p.run;
-  p.run = async (name,input) => {
-    if (name !== 'Insights') return original(name,input);
-    return {ok:true, metricsByID:[{metricID:'reading',status:'written'}]};
-  };
+  const original = p.post;
+  p.post = () => ({ok:true, metricsByID:[{metricID:'reading',status:'written'}]});
   await timer(p,'work','start');
   p.advance(10);
-  await assert.rejects(timer(p,'work','stop'),/Time retained/);
-  assert.equal(p.files['loggerTimers.json'].work_time.pendingSeconds,10);
-  p.run = original;
+  await timer(p,'work','stop');
+  assert.equal(p.files['timerStates.json'].work_time_pendingSeconds,10);
+  p.post = original;
   await timer(p,'work','start');
   p.advance(20);
   await timer(p,'work','stop');
-  assert.equal(JSON.parse(p.calls.at(-1)[1]).elapsedSeconds,20);
-  assert.equal(p.files['loggerTimers.json'].work_time.pendingSeconds,30);
+  assert.equal(JSON.parse(p.effects.at(-1)[1]).elapsedSeconds,20);
+  assert.equal(p.files['timerStates.json'].work_time_pendingSeconds,30);
   p.choose = () => ({id:'work',review:'confirmed',seconds:30});
   await api.dispatch('',p);
-  assert.equal(p.files['loggerTimers.json'].work_time.pendingSeconds,20);
+  assert.equal(p.files['timerStates.json'].work_time_pendingSeconds,20);
   p.choose = () => ({id:'work',review:'submit',seconds:20});
   await api.dispatch('',p);
-  assert.equal(p.calls.at(-1)[1],'[["work_time","00:00:20"]]');
-  assert.equal(p.files['loggerTimers.json'].work_time.pendingSeconds,0);
+  assert.equal(p.effects.at(-1)[1],'[["work_time","00:00:20"]]');
+  assert.equal(p.files['timerStates.json'].work_time_pendingSeconds,0);
 });
 
-test('Scriptable entry point reads the URL envelope, delegates to native Insights and sends no credentials', async () => {
+test('Scriptable entry point reads the URL envelope, delegates to native OpenHabits and sends no credentials', async () => {
   const p = phone(), params = {};
   const data = 'A + & ? " / ' + '\nÉ';
   const request = 'v1:' + JSON.stringify([['note',data]]);
@@ -307,7 +327,7 @@ test('Scriptable entry point reads the URL envelope, delegates to native Insight
     args:{queryParameters:Object.fromEntries(url.searchParams)}});
   await vm.runInContext('(async()=>{'+logger+'})()', c);
   assert.equal(complete,true);
-  assert.deepEqual(params,{name:'Insights',input:'text',text:JSON.stringify([['note',data]])});
+  assert.deepEqual(params,{name:'OpenHabits',input:'text',text:JSON.stringify([['note',data]])});
 });
 
 // Run the exact page function the Scriptable WebView receives. Only the
@@ -420,9 +440,7 @@ async function runSheet({request = 'v1:', finish, feedback, choose, reply,
     addParameter(key,value) { this[key] = value; }
     async open() {
       calls.push([this.name,this.text]);
-      // The native helper forwards the same text and returns the Insights result.
-      const target = this.name === 'OpenHabits Tap' ? 'Insights' : this.name;
-      return {result:await (reply || p.run)(target,this.text)};
+      return {result:await (reply || p.run).call(p,this.name,this.text)};
     }
   }
   class WebView {
@@ -458,7 +476,7 @@ const closed = ['scriptable:///run/OpenHabits%20Logger?finish=1','complete'];
 test('no result screen or Done button, and the finish URL cannot replay logging input', async () => {
   for (const dismissFails of [false,true]) {
     const {calls,events,root,notifications} = await runSheet({dismissFails,choose:tapWater});
-    assert.deepEqual(calls,[['Insights','[["water",1]]']]);
+    assert.deepEqual(calls,[['OpenHabits','[["water",1]]']]);
     assert.equal(root.children.length,0);
     assert.deepEqual(notifications,[]);
     assert.deepEqual(events,closed);
@@ -477,8 +495,8 @@ test('one-tap menu logging takes one Shortcuts round trip and adds one unit on t
     const water = rowAt(r,1);
     tap(water);
     tap(water);
-  },reply:(_,data)=>JSON.stringify(f.post(JSON.parse(data)))});
-  assert.deepEqual(result.calls,[['OpenHabits Tap','[["water",1]]']]);
+  },reply:(_,data)=>JSON.stringify(f.post(JSON.parse(data).entries))});
+  assert.deepEqual(result.calls,[['OpenHabits',JSON.stringify({action:'submit',entries:[['water',1]],vibrate:true})]]);
   assert.equal(f.get('water'),1);
   assert.deepEqual(result.notifications,[]);
   assert.deepEqual(result.events,closed);
@@ -505,7 +523,7 @@ test('groups open and cancel locally, then Save makes one call with the complete
     assert.deepEqual(calls,[]);
     saveGroup(root,note);
   }});
-  assert.deepEqual(result.calls,[['OpenHabits Tap',JSON.stringify([['floss'],['rating',0],['note',note]])]]);
+  assert.deepEqual(result.calls,[['OpenHabits',JSON.stringify({action:'submit',entries:[['floss'],['rating',0],['note',note]],vibrate:true})]]);
   assert.deepEqual(result.notifications,[]);
   assert.deepEqual(result.events,closed);
 });
@@ -513,7 +531,7 @@ test('groups open and cancel locally, then Save makes one call with the complete
 test('a missing helper, malformed response or lost acknowledgement never sends an additive fallback', async () => {
   for (const reply of [()=>{throw Error('missing')},()=>undefined,()=>'',()=>'bad JSON',()=>({ok:true})]) {
     const result = await runSheet({feedback:true,choose:tapWater,reply});
-    assert.deepEqual(result.calls,[['OpenHabits Tap','[["water",1]]']]);
+    assert.deepEqual(result.calls,[['OpenHabits',JSON.stringify({action:'submit',entries:[['water',1]],vibrate:true})]]);
     assert.match(result.notifications[0][1],/Check the Sheet/);
     assert.deepEqual(result.events,closed);
   }
@@ -525,15 +543,15 @@ test('partial group results from the helper retain per-metric warnings without r
       {metricID:'note',status:'error',errors:['rejected']}]
   })});
   assert.equal(result.calls.length,1);
-  assert.equal(result.calls[0][0],'OpenHabits Tap');
+  assert.equal(result.calls[0][0],'OpenHabits');
   assert.match(result.notifications[0][1],/note \(rejected\)/);
   assert.doesNotMatch(result.notifications[0][1],/floss|rating/);
 });
 
-test('tap option preserves direct input, item commands and timer submissions through Insights', async () => {
+test('tap option preserves direct input, item commands and timer submissions through OpenHabits', async () => {
   for (const request of ['v1:[["water",1]]','v1:{"action":"log","id":"glass"}']) {
     const result = await runSheet({feedback:true,request});
-    assert.deepEqual(result.calls,[['Insights','[["water",1]]']]);
+    assert.deepEqual(result.calls,[['OpenHabits','[["water",1]]']]);
   }
   const p = phone();
   p.tap = true;
@@ -541,7 +559,11 @@ test('tap option preserves direct input, item commands and timer submissions thr
   await api.dispatch('',p);
   p.advance(10);
   await api.dispatch('',p);
-  assert.deepEqual(p.calls,[['Insights','[["reading","00:00:10"]]']]);
+  assert.deepEqual(p.calls.map(([name,input])=>[name,JSON.parse(input)]),[
+    ['OpenHabits',{action:'timer',id:'read',command:'start'}],
+    ['OpenHabits',{action:'timer',id:'read',command:'stop'}]
+  ]);
+  assert.deepEqual(p.effects,[['record','[["reading","00:00:10"]]']]);
 });
 
 test('warnings use notifications and direct cancel dismisses with no feedback, buttons or writes', async () => {
@@ -560,11 +582,11 @@ test('warnings use notifications and direct cancel dismisses with no feedback, b
 
 test('custom shortcuts, settings, sync and timer actions never wait on a results page or vibrate', async () => {
   for (const [choose,status] of [[r=>tap(rowAt(r,5))],[r=>tap(r.children.at(-1))],
-    [r=>tap(r.children.at(-2)),/No new snapshot/],[r=>tap(rowAt(r,4)),/Read started/]]) {
+    [r=>tap(r.children.at(-2)),/No new snapshot/],[r=>tap(rowAt(r,4))]]) {
     const result = await runSheet({choose,feedback:true});
     assert.deepEqual(result.events,closed);
     assert.equal(result.root.children.length,0);
-    assert.ok(result.calls.every(([name])=>name !== 'OpenHabits Tap'));
+    assert.ok(result.calls.every(([,input])=>!String(input).includes('"vibrate":true')));
     if (status) assert.match(result.notifications[0][1],status);
     else assert.deepEqual(result.notifications,[]);
   }
@@ -593,4 +615,42 @@ test('closing the Scriptable sheet without Save exits without any callback', asy
     args:{queryParameters:{request:'v1:'}}});
   await vm.runInContext('(async()=>{'+logger+'})()',c);
   assert.deepEqual(calls,['render','dismiss','done']);
+});
+
+test('a hidden item stays callable with its own prompts and completed items move only by opt-in', async () => {
+  const p = phone();
+  const rows = plain(items);
+  rows[0].hidden = true;
+  rows[0].completedLast = false;
+  rows[0].fields[1].prompt = 'Evening rating';
+  rows[2].completedLast = true;
+  const exported = setup({version:1, items:rows}).post(null,'config_snapshot');
+  assert.deepEqual(exported.loggerMenu.items, rows);
+  p.cache.loggerMenu = exported.loggerMenu;
+  const byID = p.cache.reminderState.byID;
+  byID.floss.complete = byID.done.complete = true;
+  const ids = m => Array.from(m.items, r => r.item.id);
+  assert.deepEqual(ids(api.readModel(p)), ['night','glass','work','read','health','task']);
+  p.choose = m => { assert.deepEqual(ids(m), ['glass','work','read','health','task']); return null; };
+  await api.dispatch(null, p);
+  p.choose = (_, row) => {
+    assert.equal(row.prompts[0].name, 'Evening rating');
+    return {id:'night', answers:{rating:'9', note:'Test'}};
+  };
+  await api.dispatch('{"action":"log","id":"night"}', p);
+  assert.deepEqual(p.calls, [['OpenHabits','[["floss"],["rating",9],["note","Test"]]']]);
+});
+
+test('editor and server validate menu settings, and new log items default to completed last', () => {
+  const e = loadEditor();
+  e.setState({metricSettings:plain(metrics)});
+  e.enableLogger();
+  assert.equal(e.getState().loggerMenu.items[0].completedLast,true);
+  for (const item of [{...items[0], hidden:'yes'}, {...items[0],completedLast:1},
+      {...items[0],fields:[{metricID:'note',prompt:123}]}]) {
+    const menu = {version:1,items:[item]};
+    const f = setup(menu);
+    assert.equal(f.context.openHabitsValidateConfig_(f.config).ok,false);
+    assert.throws(()=>e.setState({metricSettings:plain(metrics),loggerMenu:menu}),/Logger Menu/);
+  }
 });

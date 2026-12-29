@@ -1,36 +1,30 @@
 # One menu for everyday logging
 
-The optional **OpenHabits** shortcut opens a local menu in Scriptable. Keep your existing one-tap loggers, timer shortcuts, printed codes, lockouts and automations. You can use both side by side. The new launcher opens apps in the foreground and needs an unlocked phone.
+Run **OpenHabits** on your iPhone. Select a one-tap log, complete a check-in, toggle a timer or launch a custom shortcut. **Sync OpenHabits** and **Settings** are always available.
 
 ## Enable the menu
 
-1. For a deployment from before the logger feature, back up your customizations and update [Main.gs](../../Main.gs) and [SetupV2.gs](../../SetupV2.gs) together. Update the existing web app deployment to a new version so its ID stays the same. The optional menu needs the corresponding Config Editor version. If testing an unmerged branch, open its `docs/index.html` with the adjacent JS and CSS files, or use a local web server. The published editor and starter Sheet may still use the older code.
-2. In the Sheet, copy your current configuration. Load it into the editor, then choose **2. Edit Config → Logger Menu → Enable logger menu**. The **Set up logger menu** button under **4. QR Code Generator** takes you to the same tab. Enabling creates one item per configured metric in configuration order. Durations become timers. Select **Add logger** for manual duration entry.
-3. Adjust the list, then choose **Finish and Copy for OpenHabits**. Paste into the Sheet panel and choose **Save and Apply**.
-4. Set up **Insights**, **Update Lockout Cache**, Scriptable and the [four-action OpenHabits shortcut](../shortcut-actions/OpenHabits.md). Run **Update Lockout Cache** once on each phone. After later configuration changes choose **Sync OpenHabits** from the menu, then reopen it. This runs the same shortcut. Keep its installed name so Insights and existing automations can find it. Adding new metrics needs no edits to the shortcut.
-
-Don't see a menu after sync? Check for a current deployment, a saved menu and the exact shortcut names above. Wait at least 15 seconds between refreshes. In Scriptable settings, verify a bookmark named **Shortcuts** pointing to the **Shortcuts** folder in iCloud Drive. Confirm that the snapshot is downloaded under `Shortcuts/OpenHabits/OpenHabits Metrics/lockoutCache.json`.
+1. Complete [setup](../setup.md). For a previous logger installation, update [SetupV2.gs](../../SetupV2.gs) and [SetupV2Launcher.html](../../SetupV2Launcher.html) in your Sheet's bound Apps Script project. Deploy a new version of the existing web app. Installations from before the logger also need [Main.gs](../../Main.gs). Use the matching editor. For local testing open `docs/index.html` alongside its CSS and JavaScript files.
+2. In your Sheet, use **Copy Current Configuration**, then **Open Config Editor → Load Copied Configuration**. Under **2. Edit Config → Logger Menu**, choose **Enable logger menu** if needed. This creates one item per existing metric in configuration order.
+3. Choose **Finish and Copy for OpenHabits**. Paste in the Sheet panel and choose **Save and Apply**. On the iPhone, choose **Sync OpenHabits**. If you just synced, wait 15 seconds before requesting another snapshot.
 
 ## Configure your menu
 
-- **Metrics** owns display names, input types, recording rules, schedules, points and optional prompts. Once the menu is enabled, new metrics appear automatically. Turn off **Add to logger menu** for an automation-only measurement or a field used only in groups. This removes its standalone entries. Groups can still refer to it.
-- **Logger Menu** sets the order on your phone. Each entry has a stable **Menu Item ID** that identifies the whole entry, even when it logs several metrics. Keep that ID to reuse existing QR codes and automations. Use the drag handle or arrows to move items. Enter an optional label or let it follow the primary metric. Multiple items can reference the same metric. Removing a menu entry leaves every measurement and Sheet row intact.
-- **Move completed items to the bottom** defaults to off. When enabled, both parts retain configuration order. A group uses the first metric's completion. Nonempty values, including zero, can count as complete. Timers, additive primary metrics and standalone shortcuts stay in the main list. Running timers show Stop. Completed items remain selectable. Stale or missing status disables completion indicators and grouping.
-- **Sync OpenHabits** and **Settings** stay at the bottom. Settings opens the existing Insights configuration. The menu reads cached information. Saves still require connectivity.
+- Drag to reorder, or use the arrows. **Move to bottom when completed** is checked by default for new eligible entries. A group uses its first metric. Both groups keep the order you chose. Timers, additive metrics and custom shortcuts stay in the main list. Stale snapshots never demote items.
+- **Hide** moves an entry to **Hidden items** in the editor. Choose **Show** to restore it. A hidden entry still works from a QR code or custom shortcut. The Metrics tab can show or hide a standalone entry without affecting groups.
+- **+ Add menu item** creates one card. Pick the metric or choose **Run a shortcut**. Selecting a single duration defaults to a timer. Choose **Enter a duration** for manual input, fixed values or a group.
+- A **Menu Item ID** is generated automatically. Find it in the card's **Advanced** section. Hiding, renaming and moving preserve the ID. Deleting the menu item keeps the metric and history but breaks links to that item. Changing its ID or switching between a timer, log and shortcut also requires updating launchers.
+- To set up QR codes, NFC and other automations, see [quick launchers](launchers.md). Hidden timers with pending time must be shown again to review that time.
 
 ### Group example
 
-Open **Floss** in Logger Menu. Keep the timestamp as the primary metric. Add your ratings and a text metric in order with **Add another metric**. Use the Metrics tab to enter prompts such as “Stress (1–10)”. A prompt describes the scale. It does not impose numeric bounds. Choose a fixed value where useful. Completions automatically supply 1 and timestamps need no input.
+Open **Floss** in Logger Menu. Keep its timestamp first. Choose **Add another metric** for each rating and note. Set **Input prompt** for a rating to “How was today, from 1 to 10?” Another check-in can ask for the same metric in different words. Use **Remove metric** to take a field out of a group.
 
-You can [add vibration when logging](../shortcut-actions/OpenHabits.md#optional-vibration-when-logging) using **OpenHabits Tap**. A one-tap entry vibrates on selection. A form stays in Scriptable until you choose **Save**. The vibration indicates that submission has started. Wait for the recording result before assuming the Sheet has changed.
-
-A single form collects all requested values. **Cancel** discards the draft. **Save** sends all entries together once. The server determines timestamps and deadlines when processing the submission. Each metric retains its rules.
-
-The menu clears on a one-tap action or Save. The logger requests dismissal automatically when the action finishes. Allow notifications from Scriptable for warnings, timer updates and sync results. If only some entries succeed or a confirmation is missing, check the Sheet and correct just the affected entries.
+**Cancel** discards the draft. **Save** sends every answer together once. Timestamps and deadlines apply when the server processes the batch. OpenHabits vibrates on a one-tap menu submission or Save, then handles the response. The logger requests dismissal automatically. iOS may bring Scriptable forward for the acknowledgment. Allow notifications for warnings. Check the Sheet before retrying a partial or uncertain result.
 
 ### Timers
 
-Use an additive duration for accumulating multiple sessions. Timer items for the same duration reference the same logger timer. Different durations run independently. The logger keeps its own `loggerTimers.json` beside the lockout cache. Existing timers continue using `timerStates.json`. Start and stop through the same interface. Timing the same activity in both can double-count it. Use **Run Shortcut** to put an existing timer with custom actions on this menu.
+Use an additive duration to accumulate sessions. The menu, QR codes and [dedicated timer icons](timers.md) share state by duration metric. You can start a session from the icon and stop it from the menu. Different duration metrics run independently. Direct timer commands skip the foreground menu. A hidden timer still accepts commands.
 
 An optional **On start** or **On stop** shortcut receives JSON text about the current interval only. For example, a stop passes the following data.
 
@@ -40,21 +34,19 @@ An optional **On start** or **On stop** shortcut receives JSON text about the cu
 
 Start has a null end time and zero elapsed seconds. Stopping saves pending time locally before calling hooks or recording. If the response is uncertain, **Review** the pending time against the Sheet. Submit the time only if it is missing. Confirm time already recorded to remove just that amount from the pending balance. Avoid simultaneous operations on the same timer across devices.
 
-### Custom actions
+### Custom shortcuts
 
-**Run Shortcut** takes an installed shortcut name and optional input text. A Weight shortcut can ask for the measurement, write to Apple Health and send the metric to Insights. The launcher performs no second submission. Only configure shortcuts and hooks you trust. Avoid loops back into OpenHabits.
+Choose **Run a shortcut** and enter the exact installed name and optional text input. For example, a Weight shortcut can ask for the measurement, save it to Health and pass a [metric array](build-your-own-shortcuts.md) to OpenHabits. Avoid loops back to the same item.
 
-## Compatibility and removal
-
-A configuration without `loggerMenu` keeps the existing snapshot format. Version 1 uses an ordered `items` array, optional `completedLast`, and optional `loggerPrompt` on each metric. The first entry in a log item's `fields` determines completion. The server builds the phone's metric list from the applied settings. The editor and server both validate references before saving.
+## Configuration example
 
 ```json
 {
   "loggerMenu": {
     "version": 1,
-    "completedLast": false,
     "items": [
-      {"id":"glass","action":"log","fields":[{"metricID":"glass_of_water","value":1},{"metricID":"last_drank"}]},
+      {"id":"night","action":"log","completedLast":true,"fields":[{"metricID":"floss"},{"metricID":"rating","prompt":"Rate today from 1 to 10"}]},
+      {"id":"water","hidden":true,"action":"log","fields":[{"metricID":"glass_of_water","value":1}]},
       {"id":"work","action":"timer","metricID":"time_working"},
       {"id":"weight","action":"shortcut","shortcut":"Log Weight"}
     ]
@@ -62,8 +54,4 @@ A configuration without `loggerMenu` keeps the existing snapshot format. Version
 }
 ```
 
-The optional local file `OpenHabits Logger Preview.json` in Scriptable's documents folder can supply a projected menu for pre-deployment testing. Only use a trusted local file with the matching metric IDs. It contains the version, items, completedLast and metrics from the projection. A synced menu takes precedence, including an intentionally empty one. Delete the preview after testing. **Preview uses live Insights.** Cancel before saving for a no-write check.
-
-To stop using the feature, review any pending time, remove the OpenHabits launcher and its companion, and keep your previous shortcuts. The server field is optional. Removing it from the configuration also stops sending the menu.
-
-Use [QR Code Generator](launchers.md#qr-codes) to run a menu item by scanning a code. For a custom automation, see [Build your own shortcuts](build-your-own-shortcuts.md).
+A configuration without `loggerMenu` retains its previous snapshot shape. Existing items without a per-item flag inherit the old menu setting. Older metric-level prompts remain a fallback. Direct logging works without a menu.

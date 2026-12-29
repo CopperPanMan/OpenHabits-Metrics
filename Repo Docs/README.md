@@ -8,7 +8,7 @@ For installation and feature choices, start with [Setup](setup.md) and [Feature 
 | [Lockouts server contract](lockouts-server.md) | Rule evaluation, presets, tokens, and response fields |
 | [Metrics runtime](runtime.md) | Scriptable commands, files, cache, and unlock timing |
 | [Shortcut action readouts](shortcut-actions/index.md) | Rebuilding/checking native shortcut wiring; these are not signed exports |
-| [Known Shortcut review findings](runtime-review-notes.md) | Unimplemented timer/Insights improvements and on-device checks |
+| [Known Shortcut review findings](runtime-review-notes.md) | Historical timer and logging notes and on-device checks |
 | [Metric schema migration](metric-schema-migration.md) | Migrating older configurations to current types |
 | [Starter template preparation](../Examples/starter-template.md) | Assembling the public Sheet and publishing its copy link |
 | [Design archive](archive/README.md) | Historical requirements and proposals, rather than installation instructions |

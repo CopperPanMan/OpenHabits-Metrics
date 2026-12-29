@@ -1,8 +1,16 @@
-# Native Shortcut interface v1
+# Native Shortcut interface
 
-The complete [action readouts](shortcut-actions/index.md) define the native interface for OpenHabits Runtime 1.2.2. This is a compatibility baseline for future code updates, not a new request parameter. Install the matching Runtime/native flows for this migration, then preserve their existing calls.
+## OpenHabits 2.1
 
-Keep command names, List positions, response keys, types, and meanings stable. New inputs are optional with compatible defaults; extra output keys are allowed. Preserve the existing adapter when adding an incompatible command. The script version can advance without requiring native edits. Retain the POST/shared-secret server contract; plain metric logging stays native.
+The [native action table](shortcut-actions/OpenHabits.md) and [Runtime reference](runtime.md) define the unified workflow. For callers, use the [shortcut input guide](guides/build-your-own-shortcuts.md). Empty input launches setup or the logger. Direct metric arrays return the original recording dictionary. `fetch_new_cache` returns a status dictionary with numeric `cacheOK`. Only the native flow supplies a Runtime operation. Input from a QR code or automation is data inside `begin`.
+
+The [optional timer template](shortcut-actions/Toggle%20Timer%20Template.md) forwards `{"action":"timer","id":"work","command":"toggle"}`. Runtime handles this in the background. A recorded stop returns the recording fields plus `timer` metadata and its `acknowledged` flag. An idempotent start or stop returns `timer.action` equal to `unchanged`. The optional Boolean `vibrate` on item commands and direct `submit` batches requests one native vibration before dispatch.
+
+## Existing Scriptable calls
+
+Runtime 2.1 retains the following 1.2.2 calls for installed app protection and native timer shortcuts.
+
+Keep command names, List positions, response keys, types, and meanings stable. New inputs are optional with compatible defaults; extra output keys are allowed. Preserve the existing adapter when adding an incompatible command. The script version can advance without requiring native edits. Retain the POST/shared-secret server contract; HTTP stays native.
 
 | Native call | Stable return |
 | --- | --- |
@@ -13,6 +21,6 @@ Keep command names, List positions, response keys, types, and meanings stable. N
 | `["cache_commit", native HTTP response]` | Dictionary with numeric `cacheOK` 0/1 and notification Text on rejection |
 | `["timer_ack", metric ID, submitted seconds, recording response]` | Dictionary with numeric `acknowledged` 0/1, `remainingPending` Number on acknowledgement, and notification Text |
 
-Cache and recording responses accept Dictionary or JSON Text. Update Lockout Cache returns its entire selected status Dictionary; Calendar Alarms Actions reads numeric `cacheOK`. The old `updatedState` field remains supported inside Runtime results. `ok` and recording `writeToNotion` are Booleans, not numeric status fields. Preserve `metricsByID` capitalization and the first recording response as Insights' final result.
+Cache and recording responses accept Dictionary or JSON Text. Update Lockout Cache returns its entire selected status Dictionary; Calendar Alarms Actions reads numeric `cacheOK`. The old `updatedState` field remains supported inside Runtime results. `ok` and recording `writeToNotion` are Booleans, not numeric status fields. Preserve `metricsByID` capitalization and the first recording response as the final result.
 
 Tests use saved examples from `tests/fixtures/native-shortcut-v1.json` to exercise existing List calls, legacy outputs, and response types. They complement behavioral tests for cache freshness, task completion, and timer state. Keep these fixtures as compatibility checks when editing code; change them only for an intentional, documented native migration. Calendar Alarms' matching baseline is documented in its companion PR. Native type conversion, device actions, and iOS scheduling still need phone verification.

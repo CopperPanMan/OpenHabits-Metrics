@@ -1272,16 +1272,13 @@
       ], metric.timestampSettings.writeMode, v => { metric.timestampSettings.writeMode = v; renderAll(); }), 'Due-by timestamps reject writes after the matching date rule’s deadline.');
     }
     if (state.loggerMenu) {
-      const standalone = state.loggerMenu.items.find(item => loggerStandalone(item, metric));
-      field(g, 'Add to logger menu', makeCheck(!!standalone, checked => {
-        if (checked) loggerDefault(metric);
-        else state.loggerMenu.items = state.loggerMenu.items.filter(item => !loggerStandalone(item, metric));
+      const standalone = state.loggerMenu.items.filter(item => loggerStandalone(item, metric));
+      field(g, 'Show in logger menu', makeCheck(standalone.some(item => !item.hidden), checked => {
+        if (checked && !standalone.length) loggerDefault(metric);
+        else if (checked) standalone[0].hidden = false;
+        else standalone.forEach(item => { item.hidden = true; });
         renderAll();
-      }), 'Add a standalone item. Turning this off removes standalone entries for this metric, keeping grouped check-ins.');
-      if (metric.dataType !== 'timestamp' && metric.inputMode !== 'completion') {
-        field(g, 'Input prompt', makeInput({ value: metric.loggerPrompt, onChange: v => { metric.loggerPrompt = v; } }),
-          'Defaults to the display name. Include a rating scale in the prompt if desired.');
-      }
+      }), 'Show or hide standalone entries. Grouped check-ins, QR codes and custom shortcuts keep working.');
     }
     card.appendChild(g);
     if (!state.loggerMenu) {
@@ -1397,13 +1394,14 @@
     const item = metric.dataType === 'duration'
       ? { id, action: 'timer', metricID }
       : { id, action: 'log', fields: [{ metricID }] };
+    if (item.fields) item.completedLast = true;
     editingRefs.set(item.fields ? item.fields[0] : item, metric);
     state.loggerMenu.items.push(item);
   }
 
   function enableLogger() {
     if (state.loggerMenu) return;
-    state.loggerMenu = { version: 1, completedLast: false, items: [] };
+    state.loggerMenu = { version: 1, items: [] };
     state.metricSettings.forEach(loggerDefault);
   }
 
@@ -1413,11 +1411,12 @@
 
   function loggerTitle(item) {
     return item.name?.trim() || state.metricSettings.find(m => m.metricID === primaryID(item))?.displayName ||
-      item.shortcut || item.id || 'New item';
+      item.shortcut || 'New menu item';
   }
 
   function loggerStandalone(item, metric) {
-    return primaryID(item) === metric.metricID &&
+    const ref = item.fields?.[0] || item;
+    return (metric.metricID ? primaryID(item) === metric.metricID : editingRefs.get(ref) === metric) &&
       (item.action === 'timer' || (item.action === 'log' && item.fields.length === 1));
   }
 
@@ -1454,20 +1453,56 @@
     });
   }
 
-  function loggerControls(list, index, remove) {
+  function loggerControls(list, index, remove, menu = false) {
     const controls = document.createElement('div');
     controls.className = 'controls';
     for (const [direction, label] of [[-1, '↑'], [1, '↓']]) {
+      let target = index + direction;
+      while (menu && list[target] && !!list[target].hidden !== !!list[index].hidden) target += direction;
       const move = button(label, 'secondary', () => {
-        list.splice(index + direction, 0, ...list.splice(index, 1));
+        list.splice(target, 0, ...list.splice(index, 1));
         renderAll();
       });
-      move.disabled = !list[index + direction];
+      move.disabled = !list[target];
       move.setAttribute('aria-label', direction < 0 ? 'Move up' : 'Move down');
       controls.append(move);
     }
-    if (remove) controls.append(button('Remove', 'secondary', () => { list.splice(index, 1); renderAll(); }));
+    if (menu) {
+      const item = list[index];
+      controls.append(button(item.hidden ? 'Show' : 'Hide', 'secondary', () => {
+        item.hidden = !item.hidden;
+        renderAll();
+      }));
+    }
+    if (remove) controls.append(button('Remove metric', 'secondary', () => { list.splice(index, 1); renderAll(); }));
     return controls;
+  }
+
+  function changeItemType(item, action, metricID = '') {
+    if (action === item.action) return;
+    const hasSettings = item.fields?.some(f => f.value !== undefined || f.prompt) ||
+      item.fields?.length > 1 || item.onStart || item.onStop || item.shortcut || item.input;
+    if (hasSettings && !window.confirm('Switching the menu item type clears its fields and shortcut settings. Continue?')) {
+      renderAll();
+      return;
+    }
+    for (const key of ['fields', 'metricID', 'onStart', 'onStop', 'shortcut', 'input']) delete item[key];
+    item.action = action;
+    if (action === 'log') {
+      item.fields = [{metricID}];
+      item.completedLast ??= true;
+    }
+    if (action === 'timer') item.metricID = metricID;
+    if (metricID) editingRefs.set(item.fields?.[0] || item, state.metricSettings.find(m => m.metricID === metricID));
+    renderAll();
+  }
+
+  function durationMethod(grid, item, metricID) {
+    field(grid, 'Log duration', makeSelect([
+      {value:'timer', label:'Start or stop a timer'},
+      {value:'log', label:'Enter a duration'}
+    ], item.action, action => changeItemType(item, action, metricID)),
+    'Timers track elapsed time. Choose Enter a duration to type a value, supply a fixed duration or add other metrics.');
   }
 
   function loggerFields(card, item) {
@@ -1476,11 +1511,19 @@
       row.className = 'grid logger-field';
       const m = state.metricSettings.find(m => m.metricID === entry.metricID);
       field(row, index === 0 ? 'Primary metric' : 'Additional metric', metricReferenceSelect(entry.metricID, value => {
+        const metric = state.metricSettings.find(metric => metric.metricID === value);
+        if (item.fields.length === 1 && metric?.dataType === 'duration') {
+          changeItemType(item, 'timer', value);
+          return;
+        }
         entry.metricID = value;
+        editingRefs.set(entry, metric);
         delete entry.value;
+        delete entry.prompt;
         renderAll();
       }), 'The first metric determines the completion indicator. Each metric keeps its own recording rules.');
       if (m) {
+        if (item.fields.length === 1 && m.dataType === 'duration') durationMethod(row, item, m.metricID);
         const automatic = m.dataType === 'timestamp' || m.inputMode === 'completion';
         if (automatic && entry.value === undefined) {
           row.append(fieldHint(m.dataType === 'timestamp' ? 'Records the current time.' : 'Records 1 for completion.'));
@@ -1495,6 +1538,13 @@
             field(row, 'Fixed value', makeInput({ value: entry.value, onChange: v => {
               entry.value = m.dataType === 'number' && v.trim() && Number.isFinite(Number(v)) ? Number(v) : v;
             } }), 'Use a decimal point for numbers and HH:MM:SS for durations.');
+          } else if (!automatic) {
+            const prompt = makeInput({value:entry.prompt, onChange:v => {
+              if (v.trim()) entry.prompt = v;
+              else delete entry.prompt;
+            }});
+            prompt.placeholder = m.loggerPrompt || m.displayName || m.metricID;
+            field(row, 'Input prompt', prompt, 'Shown when this menu item asks for a value. Include a rating scale if useful.');
           }
         }
       }
@@ -1522,52 +1572,84 @@
         button('Enable logger menu', '', () => { enableLogger(); renderAll(); }));
       return;
     }
-    field(root, 'Move completed items to the bottom', makeCheck(menu.completedLast, v => { menu.completedLast = v; }),
-      'Preserves relative order. Additive metrics and timers stay in the main list. Completed items can still be selected.');
-    root.append(fieldHint('Open an item and choose Add another metric to group entries. Drag to reorder. Removing an item keeps its metrics and history. After Save and Apply, choose Sync OpenHabits on your iPhone.'));
+    root.append(fieldHint('Drag to reorder. Hidden items still work from QR codes and shortcuts. After Save and Apply, choose Sync OpenHabits on your iPhone.'));
     const list = document.createElement('div');
     list.className = 'editor-list';
+    const count = menu.items.filter(item => item.hidden).length;
+    const hidden = toggleSection('Hidden items (' + count + ')', 'logger-hidden', false);
     menu.items.forEach((item, index) => {
       const card = toggleSection('', itemUiKey(item) + '-card', false);
       card.className = 'card editor-card logger-card';
       const info = item.action === 'log' ? item.fields.length + (item.fields.length === 1 ? ' metric' : ' metrics') :
-        item.action === 'timer' ? 'Timer' : 'Run Shortcut';
-      cardHeader(card, item, 'logger', loggerTitle(item), info + ' · ' + item.id, loggerControls(menu.items, index, true));
+        item.action === 'timer' ? 'Timer' : 'Run a shortcut';
+      cardHeader(card, item, 'logger', loggerTitle(item), info, loggerControls(menu.items, index, false, true));
       const grid = document.createElement('div');
       grid.className = 'grid';
-      const textField = (key, label, help) => field(grid, label, makeInput({ value: item[key], onChange: v => {
+      const textField = (key, label, help, container = grid) => field(container, label, makeInput({ value: item[key], onChange: v => {
         item[key] = v;
         card.querySelector('[data-card-name]').textContent = loggerTitle(item);
-        card.querySelector('[data-card-description]').textContent = info + ' · ' + item.id;
       } }), help);
+      field(grid, 'Menu item type', makeSelect([
+        {value:'log', label:'Log one or more metrics'}, {value:'shortcut', label:'Run a shortcut'}
+      ], item.action === 'shortcut' ? 'shortcut' : 'log', v => changeItemType(item, v)),
+      'A single duration metric defaults to a timer. Regenerate launchers if you change the type.');
       textField('name', 'Menu label', 'Leave blank to follow the primary metric or shortcut name.');
-      textField('id', 'Menu Item ID', 'QR codes and automations use this ID. Keep it when renaming or moving an item so existing launchers still work.');
       if (item.action === 'timer') {
-        field(grid, 'Duration metric', metricReferenceSelect(item.metricID, v => { item.metricID = v; renderAll(); }, 'duration'), 'Use Add to accumulate sessions.');
+        field(grid, 'Duration metric', metricReferenceSelect(item.metricID, v => {
+          const metric = state.metricSettings.find(m => m.metricID === v);
+          if (metric?.dataType !== 'duration') return changeItemType(item, 'log', v);
+          item.metricID = v;
+          editingRefs.set(item, metric);
+          renderAll();
+        }), 'Choose a duration metric to time sessions. Choose any other metric to switch to normal logging.');
+        durationMethod(grid, item, item.metricID);
         textField('onStart', 'On start', 'Optional shortcut name. Receives the new session as JSON.');
         textField('onStop', 'On stop', 'Optional shortcut name. Receives only the interval that just stopped.');
       } else if (item.action === 'shortcut') {
-        textField('shortcut', 'Shortcut name', 'Exact installed name. This shortcut owns all its logging.');
+        textField('shortcut', 'Shortcut name', 'Exact installed name. This shortcut handles its own logging.');
         textField('input', 'Optional input', 'Text passed to the shortcut. Leave blank for no input.');
+      } else {
+        const primary = state.metricSettings.find(m => m.metricID === primaryID(item));
+        if (primary && primary.recordType !== 'add') {
+          field(grid, 'Move to bottom when completed', makeCheck(item.completedLast ?? menu.completedLast ?? false,
+            v => { item.completedLast = v; }), 'Uses the first metric. Completed items keep their order within the bottom group.');
+        }
       }
       card.append(grid);
       if (item.action === 'log') loggerFields(card, item);
-      list.append(card);
-    });
-    const controls = document.createElement('div');
-    controls.className = 'row gap';
-    for (const [action, label] of [['log', 'Add logger'], ['timer', 'Add timer'], ['shortcut', 'Run Shortcut']]) {
-      controls.append(button(label, 'secondary', () => {
-        const item = { id: uniqueId(action, new Set(menu.items.map(i => i.id))), action };
-        if (action === 'log') item.fields = [{ metricID: '' }];
-        if (action === 'timer') item.metricID = '';
-        menu.items.push(item);
-        openNewItem(item);
+      const advanced = toggleSection('Advanced', itemUiKey(item) + '-advanced', false);
+      textField('id', 'Menu Item ID', 'Generated automatically. Changing it breaks existing QR codes and shortcuts that use this ID.', advanced);
+      advanced.append(button('Delete menu item', 'danger', () => {
+        if (!window.confirm('Delete this menu item? Existing QR codes and shortcuts that use it will stop working. Your metrics and history will stay intact.')) return;
+        menu.items.splice(index, 1);
         renderAll();
-        root.querySelector('.logger-card:last-child')?.scrollIntoView({ block: 'nearest' });
       }));
+      card.append(advanced);
+      (item.hidden ? hidden : list).append(card);
+    });
+    root.append(list, button('+ Add menu item', 'secondary', () => {
+      const id = uniqueId('item_' + Date.now().toString(36), new Set(menu.items.map(i => i.id)));
+      const item = {id, action:'log', completedLast:true, fields:[{metricID:''}]};
+      menu.items.push(item);
+      openNewItem(item);
+      renderAll();
+      root.querySelector('.editor-list > .logger-card:last-child')?.scrollIntoView({block:'nearest'});
+    }));
+    if (count) root.append(hidden);
+  }
+
+  function directEntries(item) {
+    if (item.action !== 'log') return null;
+    const entries = [];
+    for (const {metricID, value} of item.fields) {
+      const metric = state.metricSettings.find(m => m.metricID === metricID);
+      if (!metric) return null;
+      if (metric.dataType === 'timestamp') entries.push([metricID]);
+      else if (metric.inputMode === 'completion') entries.push([metricID, 1]);
+      else if (value !== undefined) entries.push([metricID, value]);
+      else return null;
     }
-    root.append(list, controls);
+    return entries;
   }
 
   function loggerMenuSummary() {
@@ -1578,7 +1660,8 @@
     loggerIssues((_, target) => invalid.add(target.itemKey));
     const invalidIds = new Set(items.filter(item => invalid.has(itemUiKey(item))).map(item => item.id));
     return items.map(item => ({
-      id: item.id, action: item.action, title: loggerTitle(item), invalid: invalidIds.has(item.id)
+      id: item.id, action: item.action, title: loggerTitle(item), hidden: !!item.hidden,
+      directEntries: directEntries(item), invalid: invalidIds.has(item.id)
     }));
   }
 
@@ -1863,9 +1946,11 @@
     if (menu !== undefined && (!menu || menu.version !== 1 || !Array.isArray(menu.items) ||
         (menu.completedLast !== undefined && typeof menu.completedLast !== 'boolean') ||
         menu.items.some(item => !item || typeof item.id !== 'string' ||
+          ['hidden', 'completedLast'].some(k => item[k] !== undefined && typeof item[k] !== 'boolean') ||
           ['name', 'shortcut', 'input', 'onStart', 'onStop'].some(k => item[k] !== undefined && typeof item[k] !== 'string') ||
           !['log', 'timer', 'shortcut'].includes(item.action) || (item.action === 'log' &&
-          (!Array.isArray(item.fields) || !item.fields.length || item.fields.some(f => !f || typeof f.metricID !== 'string')))))) {
+          (!Array.isArray(item.fields) || !item.fields.length || item.fields.some(f => !f || typeof f.metricID !== 'string' ||
+            (f.prompt !== undefined && typeof f.prompt !== 'string'))))))) {
       throw new Error('Invalid Logger Menu configuration. Check the menu version, actions and fields.');
     }
     const assignedPresets = [];
@@ -1924,14 +2009,9 @@
     return merged;
   }
 
-  function parseConfigGs(text) {
-    const cleaned = text.trim();
-    if (!cleaned) throw new Error('Paste configuration JSON or Config.gs text first.');
-    if (cleaned[0] === '{') return ensureShape(JSON.parse(cleaned));
-    const fn = new Function(`${cleaned}; return (typeof getAppConfig === 'function') ? getAppConfig() : null;`);
-    const cfg = fn();
-    if (!cfg || typeof cfg !== 'object') throw new Error('Could not evaluate getAppConfig(). Ensure full file is pasted.');
-    return ensureShape(cfg);
+  function parseConfiguration(text) {
+    if (!text.trim()) throw new Error('Paste configuration JSON first.');
+    return ensureShape(JSON.parse(text));
   }
 
   function validationTarget(tab, item, field, extra = {}) {
@@ -2103,21 +2183,6 @@
     if (revealFirst) revealTarget(issues[0].target);
   }
 
-  function esc(value) {
-    return JSON.stringify(value);
-  }
-
-  function toConfigGs(cfg) {
-    const lines = [];
-    lines.push('function getAppConfig() {');
-    lines.push('  return ' + JSON.stringify(cfg, null, 2)
-      .replace(/"([^"\\]+)":/g, '$1:')
-      .replace(/"(heading_1|paragraph|blue|default|Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)"/g, (s) => s)
-      + ';');
-    lines.push('}');
-    return lines.join('\n');
-  }
-
   function renderAll() {
     if (cancelDrag) cancelDrag();
     renderMetrics();
@@ -2128,7 +2193,7 @@
 
   $('parseBtn').addEventListener('click', () => {
     try {
-      withHistory(() => { state = parseConfigGs($('importText').value); resetEditorView(); });
+      withHistory(() => { state = parseConfiguration($('importText').value); resetEditorView(); });
       markClean();
       $('importStatus').textContent = 'Config loaded successfully.';
       renderAll();
@@ -2183,38 +2248,17 @@
     if (issues.length) { showValidationErrors(issues, true); return; }
     validationShown = false;
     clearValidationErrors();
+    $('exportText').hidden = true;
     $('exportText').value = JSON.stringify(state, null, 2);
     try {
       await navigator.clipboard.writeText($('exportText').value);
       markClean();
       $('exportStatus').textContent = 'Configuration copied. Return to the OpenHabits panel in your Sheet, paste it, and choose Save and Apply.';
     } catch (_) {
+      $('exportText').hidden = false;
       $('exportText').focus();
       $('exportText').select();
-      $('exportStatus').textContent = 'Clipboard access was blocked. Open Backup and migration options and copy the selected configuration manually.';
-    }
-  });
-
-  $('legacyExportBtn').addEventListener('click', () => {
-    const issues = collectValidationIssues();
-    if (issues.length) { showValidationErrors(issues, true); return; }
-    validationShown = false;
-    clearValidationErrors();
-    $('exportText').value = toConfigGs(state);
-    $('exportStatus').textContent = 'Legacy Config.gs generated for migration use.';
-  });
-
-  $('copyBtn').addEventListener('click', async () => {
-    const txt = $('exportText').value;
-    if (!txt) {
-      $('exportStatus').textContent = 'Generate output before copying.';
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(txt);
-      $('exportStatus').textContent = 'Copied to clipboard.';
-    } catch (_) {
-      $('exportStatus').textContent = 'Clipboard copy failed. Copy text manually.';
+      $('exportStatus').textContent = 'Clipboard access was blocked. Please copy the selected configuration manually.';
     }
   });
 

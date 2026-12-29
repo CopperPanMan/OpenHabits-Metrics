@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildShortcutUrl, normalizeShortcutName, buildInsightsUrl, buildShortcutMetricText } = require('../docs/shortcut-qr.js');
+const { buildShortcutUrl, normalizeShortcutName, buildDirectUrl, buildShortcutMetricText } = require('../docs/shortcut-qr.js');
 
 test('buildShortcutUrl URL-encodes an exact Shortcut name', () => {
   assert.equal(
@@ -41,7 +41,7 @@ test('fixed inputs are valid JSON with numeric conversion and lossless text esca
   for (const value of ['bad', '', 'Infinity']) assert.throws(() => buildShortcutMetricText([{ metricID: 'n', dataType: 'number', value }]), /valid number/);
 });
 
-test('Insights QR preserves pasted multiple metrics, fixed inputs, Unicode and renamed Shortcuts', () => {
+test('Direct QR preserves pasted multiple metrics, fixed inputs, Unicode and renamed Shortcuts', () => {
   const text = buildShortcutMetricText([
     { metricID: 'done', dataType: 'number', inputMode: 'completion' },
     { metricID: 'water', dataType: 'number', value: 2 },
@@ -49,28 +49,28 @@ test('Insights QR preserves pasted multiple metrics, fixed inputs, Unicode and r
     { metricID: 'focus', dataType: 'duration', value: '00:25:00' },
     { metricID: 'started', dataType: 'timestamp' }
   ]);
-  const url = buildInsightsUrl(text, 'My Insights ☕');
+  const url = buildDirectUrl(text, 'My Insights ☕');
   assert.equal(decodeURIComponent(url.split('&text=')[1]), text);
   assert.match(url, /name=My%20Insights%20%E2%98%95&input=text/);
 });
 
-test('Insights QR rejects unresolved numeric, quoted and legacy input placeholders', () => {
+test('Direct QR rejects unresolved numeric, quoted and legacy input placeholders', () => {
   for (const dataType of ['number', 'duration', 'text']) {
-    assert.throws(() => buildInsightsUrl(buildShortcutMetricText([{ metricID: 'n', dataType }])), /fixed value/);
+    assert.throws(() => buildDirectUrl(buildShortcutMetricText([{ metricID: 'n', dataType }])), /fixed value/);
   }
-  assert.throws(() => buildInsightsUrl('[["n","<Provided Input>"]]'), /fixed value/);
+  assert.throws(() => buildDirectUrl('[["n","<Provided Input>"]]'), /fixed value/);
 });
 
-test('Insights QR rejects malformed JSON and invalid metric tuples before generating a code', () => {
-  assert.throws(() => buildInsightsUrl(''), /Paste/);
-  assert.throws(() => buildInsightsUrl('[broken'), /valid JSON/);
+test('Direct QR rejects malformed JSON and invalid metric tuples before generating a code', () => {
+  assert.throws(() => buildDirectUrl(''), /Paste/);
+  assert.throws(() => buildDirectUrl('[broken'), /valid JSON/);
   for (const input of ['[]', '{}', '[null]', '["metric"]', '[[""]]', '[["bad id"]]', '[["n",null]]', '[["n",true]]', '[["n",{}]]', '[["n",1,2]]', '[["n",1e999]]']) {
-    assert.throws(() => buildInsightsUrl(input), /metric entries/);
+    assert.throws(() => buildDirectUrl(input), /metric entries/);
   }
 });
 
-test('builds a credential-free direct Insights URL', () => {
-  const url = buildInsightsUrl('[["focus_start"]]');
-  assert.match(url, /^shortcuts:\/\/run-shortcut\?name=Insights&input=text&text=/);
+test('builds a credential-free direct OpenHabits URL', () => {
+  const url = buildDirectUrl('[["focus_start"]]');
+  assert.match(url, /^shortcuts:\/\/run-shortcut\?name=OpenHabits&input=text&text=/);
   assert.equal(url.includes('secret'), false);
 });

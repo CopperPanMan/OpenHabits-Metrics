@@ -26,26 +26,11 @@ The IDs in these examples must exist in your configuration. The **Done / not don
 
 ## Make its logger
 
-If you use the optional [OpenHabits menu](logger.md), new metrics appear after you apply and sync. Use the following steps for a dedicated one-tap shortcut.
+When the [OpenHabits menu](logger.md) is enabled, new metrics appear after **Save and Apply** and **Sync OpenHabits**. Choose an item to log it. Set prompts and fixed values under **Logger Menu**. A single duration starts as a timer.
 
-1. Duplicate your installed **Metric(s) Logger Template** and rename it.
-2. Open the metric in the editor and choose **Advanced → Generate shortcut text**. Choose **Copy metric text**. To combine several metrics, open **5. Advanced → Shortcut-ready metric text**, select the metrics and choose **Generate metric text**.
-3. Paste it into the logger's **Text** action. The generator uses the configured type: completion sends `1`, timestamps need no value, and numbers, text, and durations receive a placeholder named for their metric, such as `<mood_provided_input>`. Confirm **Run Shortcut** calls **Insights**.
-4. Run it, then check the matching Sheet cell.
+For a dedicated shortcut, open **Advanced → Log metrics directly from a custom shortcut**. Select one or more metrics and choose **Generate metric text**. Replace each placeholder with a value or an appropriate variable. Add **Text**, then **Run Shortcut → OpenHabits**, passing the text as input. See [variables and escaping](build-your-own-shortcuts.md#variables-and-escaping) before using arbitrary free-form text.
 
-The shortcut's **Comment blocks** contain instructions for configuring its actions and optional integrations.
-
-For a value you enter each time, add **Ask for Input** before Text. Replace `<mood_provided_input>` with the actual **Provided Input** magic-variable token from the action that collects your mood rating. Do this separately for each metric's named placeholder; the placeholder itself is not a variable. The generator sets numbers and string quotes for you. You can enter a fixed value beside a selected metric instead; the generator serializes it as JSON, including any quotes, backslashes, or line breaks. For example, a rating has the structure `[["mood",8]]`; a duration has the structure `[["time_working","00:25:00"]]`.
-
-For free-form text containing quotation marks, backslashes, or newlines, build the metric entries with native List actions and serialize them as JSON before passing them to Insights; interpolating that text into a JSON Text action does not escape it automatically.
-
-To log several metrics at once, select them together in the generator, or use:
-
-```json
-[["flossed",1],["mood",8],["daily_note","A good day"]]
-```
-
-You can select several value-bearing metrics together. Replace each named placeholder with its matching input variable. **Launch Insights with metric input** QR codes support completions, timestamps, and fixed values pasted from the generator. To collect values when scanned, choose **OpenHabits menu item** for a configured prompt or **Launch your shortcut by name** for a separate logger.
+Use the [QR generator](launchers.md) to launch one item or send known values without writing a shortcut.
 
 ## Schedules and completion
 

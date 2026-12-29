@@ -1,20 +1,13 @@
-# Metric(s) Logger Template
+# Metric logger example
 
-Full action readout, 2026-10-19, for the shared template and setup demo. The native logger flow is unchanged. These instructions do not modify installed or signed Shortcut exports. The historical source transcription is retained separately.
+For a dedicated Home Screen button, create a shortcut with the actions below. Vibration is optional. If you already use the Metric(s) Logger Template, keep its name, icon and custom actions and point **Run Shortcut** to **OpenHabits**.
 
 ```text
 VIBRATE DEVICE
 TEXT: [["glass_of_water",1],["last_drank"]]
     -> MetricText
-COMMENT:
-    Run this template to add a glass of water and record the latest drink time.
-    For your own logger, duplicate it and replace the entries in Text.
-    Each entry is ["metricID",value]; timestamps can omit the value.
-    Numbers require an explicit value. Text/duration values use JSON quotes.
-    Add Ask for Input when you want a value entered each time, and use its
-    magic variable. See the logger guide for escaping free-form text.
-RUN SHORTCUT: Insights
+RUN SHORTCUT: OpenHabits
     Input: MetricText
 ```
 
-The three executable native actions remain Vibrate, Text, and Run Shortcut. See [logger examples](../guides/metrics.md) for customization. Verify the Run Shortcut binding when publishing or importing.
+Replace the entries in **Text** with your own metric IDs and values. Timestamps take just the ID. Add **Ask for Input** for a live value. See [logger examples](../guides/metrics.md) for customization. Verify the Run Shortcut binding when publishing or importing.

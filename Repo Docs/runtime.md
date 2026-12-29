@@ -1,22 +1,22 @@
-# OpenHabits Runtime 1.2.2
-
-This checkpoint uses the user's uploaded 1.1.0 script as its baseline, rather
-than the obsolete dictionary-envelope prototype in PR #163. The native action
-sequences are recorded under `shortcut-actions/`. These are textual readouts,
-not signed Shortcut exports; this PR cannot modify installed iOS Shortcuts.
+# OpenHabits Runtime 2.1.0
 
 ## Responsibility boundary
 
-Scriptable owns state files, parsing, date arithmetic, cache decisions, and
-notification text. The inline installer downloads its managed scripts itself.
-Shortcuts owns logging/cache HTTP, menus, notifications, optional blocking-app actions, calendar
-events and its existing today-preset query, and calls to other Shortcuts. `lockouts.js` stays a pure evaluator
-with no file, network, or calendar access. The Metrics runtime does not depend
-on a Calendar Alarms runtime.
+[OpenHabits](shortcut-actions/OpenHabits.md) provides the native setup prompts, vibration, HTTP requests, notifications, optional Calendar Alarm Engine call and final output. The build embeds the managed Scriptable files so setup needs no repository download. **OpenHabits Logger** owns the foreground menu, local form, timer display and callbacks. **OpenHabits Runtime** handles request parsing, local files, timer changes, recording acknowledgments, cache policy and feedback. **lockouts** evaluates rules without file, network or calendar access.
+
+### Unified shortcut requests
+
+The shortcut wraps input as `{op:"begin",input:...}`. Only native actions construct the internal `configure`, `record_response` and `snapshot_response` dictionaries. Shortcuts receives a dictionary describing the next step and passes the opaque `context` string back unchanged with each reply. Use the URL and JSON body from the current step. Keep request bodies and internal state private.
+
+- `menu` opens a Scriptable URL and ends the native run. A menu log starts a separate call with the complete batch and a vibration flag. A QR command can request one vibration before opening the logger. Its form submission then skips vibration. A plain direct array and ordinary external commands are silent.
+- `timer` input resolves a synced timer item and uses the normal `record` or completion path. It never opens the logger. Native Shortcuts runs optional hooks from the configured item before sending a recording.
+- `record` sends `record_metric_iOS`. Runtime validates each ID, patches confirmed values or requests a full snapshot, and prepares notifications and optional Notion work. It retains the original result including `completionScope` for Calendar Alarms.
+- `sync` requests `config_snapshot` when permitted by the refresh throttle. A settings change verifies the candidate connection before changing the stored settings.
+- Return only `result`. A background refresh returns numeric `cacheOK`. A recording returns the first server response. A network failure can stop Shortcuts before any callback, so never repeat an additive write automatically.
 
 Create a Scriptable bookmark named `Shortcuts` pointing to `iCloud Drive/Shortcuts`.
 State paths are under `OpenHabits/OpenHabits Metrics`: `settings.json`,
-`lockouts.json`, `lockoutCache.json`, `timerStates.json`, and the runtime-owned `presetRegistry.json`. The installer writes scripts into
+`lockouts.json`, `lockoutCache.json`, `timerStates.json`, `loggerTimers.json`, and the runtime-owned `presetRegistry.json`. The installer writes scripts into
 Scriptable Documents, never into that state folder. Runtime calls never wait
 for an iCloud download; unavailable files return a block/error notification.
 
@@ -130,42 +130,21 @@ by the native Shortcut, and previously created events are not rewritten.
 - Task blocks act before fetching. Recursive task_block evaluation neither
   fetches again nor processes an unlock attempt.
 
-Update Lockout Cache returns its selected prepare/commit Dictionary. Calendar
+OpenHabits returns a refresh status dictionary for `fetch_new_cache`. Calendar
 Alarms Actions uses numeric `cacheOK` to reject failed refreshes rather than trust
 stale completion. Cache refresh itself does not invoke the Calendar Alarm Engine.
 
 ## Timer acknowledgement
 
-The optional `timer_ack` command keeps the rebuilt timer's native action count
-small. Start/stop, optional device actions, and the Insights HTTP request stay native.
-The command accepts a Dictionary or JSON recording response; only `ok: true` and
-this metric's `written`/`late_overwritten` entry without errors authorize clearing.
-Failures leave pending duration untouched. On acknowledgement it reads current
-state and subtracts the submitted seconds, preserving other timers, newly added
-time, the current start timestamp, and fractional seconds not submitted. It does
-not retry recording, fetch cache, or wait for iCloud. Concurrent file writes are
-still not transactional. This timer flow requires Scriptable; plain Insights and
-metric logging remain native.
+The [timer template](shortcut-actions/Toggle%20Timer%20Template.md), direct commands and the logger send the same timer requests. Runtime resolves each Menu Item ID to a configured duration metric. Caller input cannot supply a hook or override the target metric.
+
+- `timerStates.json` uses metric-prefixed `_startTime` (RFC 2822 or the text `null`) and `_pendingSeconds` keys. When neither key exists, Runtime can read an earlier menu interval from `loggerTimers.json`. New writes go to the shared file. Test builds use `timerStatesTest.json` and `loggerTimersTest.json`.
+- Starting stores the start time. Stopping saves elapsed seconds before any hook or request. A new submission also saves its amount and a ticket under `_openHabitsReceipt`. Runtime passes those values through the recording context. It requires a matching ticket and amount, `ok: true` and exactly one matching, error-free `written` or `late_overwritten` result. It subtracts only the confirmed amount and preserves the current start time, other timers and any remaining seconds.
+- A timeout, malformed reply, `kept_first` or stale acknowledgement cannot clear the stopped interval. Further stops accumulate locally until the user reviews the Sheet. Review can confirm the previously submitted amount or send missing time. A stale review or a review while running is rejected. There is no automatic retry.
+- Installed older native timers may still send `timer_ack` with the original List contract. The new template delegates storage and recording to OpenHabits. Concurrent iCloud file writes are not transactional.
 
 ## Installation and verification
 
-`runtime-install-manifest.json` records managed filenames, URLs, and version.
-The published installer uses main-branch download URLs. When testing unmerged
-runtime changes, replace the `main` segment with the test branch in the installer's base URL.
+Use the [build instructions](shortcut-actions/OpenHabits.md). A manual run checks the embedded scripts and backs up changed files. Later direct calls skip installation. For the test build, names and timer state are isolated but connection settings and the snapshot are shared.
 
-`Inline Scriptable/Insights Installer.js` needs no input parameter. It downloads
-both scripts and validates them before writing either. It always replaces valid
-managed files, so rerunning setup updates them. It never
-touches user settings/cache/timer state. The current Insights publication readout
-checks for `Update Lockout Cache` or `Toggle Timer Template`, so Calendar Alarms/timer users can install the
-scripts without Locked/Allowed. Renamed timers still require the matching Runtime. Logging-only users retain no Scriptable dependency.
-Apply this native installer edit to shared Shortcut exports before publication;
-the historical Insights transcription retains the earlier Locked condition.
-
-The user reported the 1.1.0 lockout sequences working on-device. Version 1.1.1's
-minute-aligned timing and the new inline installer still need on-device checks:
-grant both types at a nonzero second, confirm the Clock alarm/event deadline,
-and reopen at expiry under a blocking preset. Run setup twice and confirm managed
-scripts update without changing state. Automated tests cannot verify native blocking-app
-permissions, Clock firing, Scriptable extension lifetime, or multi-device iCloud
-concurrency. No cross-device transaction mechanism is introduced.
+Verify both unlock types on the phone, including an attempt just after expiry. Exercise a timer stop, a grouped log, a refused write, sync and Calendar cleanup. Check Shortcuts permissions, Scriptable extension lifetime and iCloud availability on real devices.

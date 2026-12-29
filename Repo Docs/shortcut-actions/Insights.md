@@ -1,4 +1,6 @@
-# Insights
+# Insights (previous shortcut)
+
+> For new builds use [OpenHabits](OpenHabits.md). This page documents the separate shortcut for existing installations.
 
 Full replacement action readout, 2026-10-19, including setup, logging, optional cache/Calendar integration, and Notion. The logging path remains native; Scriptable is optional for logging alone. The installer guard checks for Update Lockout Cache or Toggle Timer Template, supporting Calendar Alarms/timers without Locked or Allowed. A renamed timer still needs the matching Runtime installed before use. Updating this file does not update the shared or installed Shortcut. Historical source transcriptions remain provenance.
 

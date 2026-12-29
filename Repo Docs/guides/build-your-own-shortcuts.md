@@ -4,33 +4,38 @@ To try these examples, add **Text** to a new Apple Shortcut, paste one input bel
 
 | Input | Receiver | Result |
 | --- | --- | --- |
-| No input | Insights | Open connection settings |
-| No input | OpenHabits | Open the menu after setup |
-| `[["flossed",1]]` | Insights or OpenHabits | Record a completion |
-| `[["weight",155.4]]` | Insights or OpenHabits | Record a number |
-| `[["day_notes","A good day"]]` | Insights or OpenHabits | Record text |
-| `[["wake_up"]]` | Insights or OpenHabits | Record the current timestamp |
-| `[["time_working","00:25:00"]]` | Insights or OpenHabits | Record a duration |
-| `[["glass_of_water",1],["last_drank"]]` | Insights or OpenHabits | Submit multiple values together |
+| No input | OpenHabits | Install scripts and connect on first use, then open the menu |
+| `[["flossed",1]]` | OpenHabits | Record a completion |
+| `[["weight",155.4]]` | OpenHabits | Record a number |
+| `[["day_notes","A good day"]]` | OpenHabits | Record text |
+| `[["wake_up"]]` | OpenHabits | Record the current timestamp |
+| `[["time_working","00:25:00"]]` | OpenHabits | Record a duration |
+| `[["glass_of_water",1],["last_drank"]]` | OpenHabits | Submit multiple values together |
 | `{"action":"log","id":"floss"}` | OpenHabits | Launch one configured check-in, asking for any live values |
 | `{"action":"timer","id":"work","command":"start"}` | OpenHabits | Start if stopped |
 | `{"action":"timer","id":"work","command":"stop"}` | OpenHabits | Stop if running |
 | `{"action":"timer","id":"work","command":"toggle"}` | OpenHabits | Start or stop |
+| `{"action":"timer","id":"work","command":"start_overwrite"}` | OpenHabits | Discard any active interval and start now |
 | `{"action":"shortcut","id":"weight"}` | OpenHabits | Run the configured custom shortcut |
+| `fetch_new_cache` | OpenHabits | Background cache refresh for Calendar Alarms and Locked. Returns numeric `cacheOK` in a dictionary |
 | `{"action":"sync"}` | OpenHabits | Request a fresh snapshot |
-| `{"action":"settings"}` | OpenHabits | Open Insights settings |
+| `{"action":"settings"}` | OpenHabits | Open connection settings |
 
 A metric array uses the **Metric ID** from the Sheet. A command targeting an item uses its **Menu Item ID** from [Logger Menu](logger.md). For example, the timer item `work` may refer to the metric `time_working`. Changing a menu label or its position keeps its command valid. The examples are illustrative. Use your own IDs.
 
-**Insights** remains the shortest path for finished values, unattended automations, and callers that need the result dictionary. The **OpenHabits** launcher opens Scriptable and returns immediately. Its direct commands skip the list. It checks IDs against the synced configuration and opens a form only when prompted values are required. Invalid commands, unknown IDs, duplicate metrics, and wrong types are rejected before submission.
+A **metric array** goes directly to the Sheet and returns the recording response. A **menu command** resolves a synced item by ID, including hidden items. The `log` and `shortcut` commands open the foreground logger and may return before a form is submitted. Settings, sync and timer commands run inside OpenHabits.
 
-For timer recovery, `start_overwrite` replaces an unfinished start time and retains completed pending seconds. Use it only at a known session boundary. Existing [timer template](timers.md) callers still pass bare `start`, `stop`, or `start_overwrite` to their own timers.
+A direct timer command uses the same state as its menu item. Use `start_overwrite` only at a known session boundary. It retains completed pending seconds. The optional [timer template](timers.md) takes a plain `start`, `stop`, `toggle` or `start_overwrite` as input. When tapped without input, it sends `toggle`.
+
+### Optional vibration
+
+Add `"vibrate":true` to a `log`, `timer` or `shortcut` command for one vibration on receipt. For a direct batch, send `{"action":"submit","entries":[["glass_of_water",1],["last_drank"]],"vibrate":true}`. Ordinary arrays and commands copied from Advanced request no vibration. The [QR generator](launchers.md#qr-codes) enables it by default. Vibration indicates the request reached OpenHabits. Check the result to verify a write.
 
 ## Variables and escaping
 
-For a weight shortcut, use **Ask for Input → Number**, then **Text** with `[["weight",NUMBER]]`. Replace NUMBER with the actual Provided Input token, using a decimal point and no quotes. Run **Insights** with that text. Use the same number in a Health action if desired.
+For a weight shortcut, use **Ask for Input → Number**, then **Text** with `[["weight",NUMBER]]`. Replace NUMBER with the actual Provided Input token, using a decimal point and no quotes. Run **OpenHabits** with that text. Use the same number in a Health action if desired.
 
-For arbitrary notes, use a configured form or serialize structured data. Interpolating a text token inside quotation marks can break JSON. For example, in a Scriptable inline action with the note as Parameter, use the following code, then pass its Text output to **Insights**.
+For arbitrary notes, use a configured form or serialize structured data. Interpolating a text token inside quotation marks can break JSON. For example, in a Scriptable inline action with the note as Parameter, use the following code, then pass its Text output to **OpenHabits**.
 
 ```js
 Script.setShortcutOutput(JSON.stringify([["day_notes", String(args.shortcutParameter)]]));
@@ -41,8 +46,6 @@ Use one nonempty outer array. Every inner entry contains an ID and its value, ex
 
 ## QR, NFC and automations
 
-For an automation or NFC tag, open **5. Advanced → OpenHabits Shortcut Input** in the Config Editor. Select the action, choose **Copy command**, and use the **Text → Run Shortcut** pair above. The selection only previews the input. It leaves your saved menu unchanged.
+For an NFC tag or another automation, first create a shortcut. Open **Advanced → Trigger a menu item from a custom shortcut** in the Config Editor, choose the item, then **Copy command**. Paste it into **Text** and pass the result to **Run Shortcut → OpenHabits**. Set the automation trigger to run that shortcut.
 
-For a printed code, use **4. QR Code Generator → OpenHabits menu item**. Pick the item directly in the generator, choose a timer action if needed, then choose **Generate QR Code**. Test it on the intended phone before printing. The [QR generator](launchers.md) also supports direct Insights codes and shortcuts launched by name.
-
-Codes contain their input in plain text. Keep credentials and private notes out of them. The launcher adds URL encoding itself. The [HTTP API](../developer-keys.md) has its own authenticated request format.
+For a QR code, select a menu item in the [QR generator](launchers.md). A direct code is available when every value is already known. Keep credentials and private notes out of codes. The [HTTP API](../developer-keys.md) has its own authenticated request format.

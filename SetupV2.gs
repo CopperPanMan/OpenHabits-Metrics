@@ -427,6 +427,11 @@ function openHabitsLoggerSnapshot_(config) {
     check(item && typeof item.id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(item.id) && !ids[item.id], 'Choose a unique ID using letters, digits, underscores or hyphens.');
     ids[item.id] = true;
     var result = { id: item.id, action: item.action };
+    ['hidden', 'completedLast'].forEach(function (key) {
+      if (item[key] === undefined) return;
+      check(typeof item[key] === 'boolean', key + ' must be a checkbox.');
+      result[key] = item[key];
+    });
     if (item.name !== undefined) {
       check(typeof item.name === 'string', 'Use a text label.');
       if (item.name.trim()) result.name = item.name.trim();
@@ -455,6 +460,10 @@ function openHabitsLoggerSnapshot_(config) {
         check(typeof id === 'string' && m && !seen[id], 'Choose each configured metric only once.');
         seen[id] = true;
         var f = { metricID: id };
+        if (field.prompt !== undefined) {
+          check(typeof field.prompt === 'string', 'Use text for the input prompt.');
+          if (field.prompt.trim()) f.prompt = field.prompt.trim();
+        }
         if (field.value !== undefined) {
           var v = field.value;
           check((m.dataType === 'number' && Number.isFinite(v) && (m.inputMode !== 'completion' || v === 1)) ||

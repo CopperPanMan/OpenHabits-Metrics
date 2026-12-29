@@ -1,6 +1,6 @@
 # Blocking rules and presets
 
-Rules use the same metrics you log. Configure them in the Config Editor's **Blocks** tab, then **Save and Apply**. For iOS, also run **Update Lockout Cache**. Chrome reads the server's rules directly.
+Rules use the same metrics you log. Configure them in the Config Editor's **Blocks** tab, then **Save and Apply**. For iOS, also choose **Sync OpenHabits**. Chrome reads the server's rules directly.
 
 Loaded blocks start collapsed, showing the rule, hours, and assigned presets in each header. Open a header to edit the block, or use **Expand All / Collapse All**. Search matches block names, presets, and referenced metric names or IDs. New and duplicated blocks open automatically.
 
@@ -20,7 +20,7 @@ First install [iOS app protection](ios-lockouts.md) or [Chrome website protectio
 
 A task block remains active if **any** required metric is incomplete. Completion means a nonempty daily cell, including numeric zero; it does not mean a target count has been reached.
 
-A duration block needs a configured duration metric and its corresponding Sheet row. An empty cell for that existing row counts as zero use. Connect [phone timers](ios-lockouts.md#track-protected-app-time) or [Chrome logging](chrome.md) to supply actual use. A zero-minute limit blocks throughout its window even without recorded use.
+A duration block needs a configured duration metric and its corresponding Sheet row. An empty cell for that existing row counts as zero use. Connect [phone timers](ios-lockouts.md#add-a-screen-time-allowance) or [Chrome logging](chrome.md) to supply actual use. A zero-minute limit blocks throughout its window even without recorded use.
 
 The editor offers duration metrics for screen-time rules and timestamp metrics for timestamp rules. Finish/Save and Apply reject missing, unknown, or incompatible metric references; a task rule needs at least one required metric. Imported incompatible references remain visible so you can choose a replacement. Older saved configurations still load for repair.
 

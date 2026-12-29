@@ -1,6 +1,6 @@
 # Locked
 
-Action flow for the November 19, 2026 [Locked download](../setup.md), used with OpenHabits Runtime 1.2.2 and lockouts.js. For Jomo integration, select your own session in the three Start Session actions and the Stop Session action below, and in the Stop action in **Allowed**. You can remove those actions if you only use the native Home Screen redirect.
+Action flow for the November 19, 2026 [Locked download](../setup.md), used with OpenHabits Runtime 2.0.0 and lockouts.js. For Jomo integration, select your own session in the three Start Session actions and the Stop Session action below, and in the Stop action in **Allowed**. You can remove those actions if you only use the native Home Screen redirect.
 Arrows label magic-variable outputs. All Run Script actions use Run in App: Off.
 The ending calendar alarm uses `calendarEnd` directly, with zero offset; do not
 subtract another minute in the event notes or native actions.
@@ -70,7 +70,7 @@ IF Route is evaluate
             SHOW NOTIFICATION: BlockMessage
             IF BlockType is task_block
                 TEXT: fetch_new_cache
-                RUN SHORTCUT: Update Lockout Cache
+                RUN SHORTCUT: OpenHabits
                     Input: Text
                 TEXT: task_block
                 RUN SHORTCUT: Locked

@@ -2,9 +2,11 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: teal; icon-glyph: tasks;
 
-// Optional foreground client. Existing shortcuts and Runtime never import this file.
-// Only Insights and Update Lockout Cache talk to the deployment.
-const TIMER_FILE = 'loggerTimers.json';
+// Foreground menu client. Runtime invokes it only for interactive work.
+// Only the native shortcut performs network requests.
+const LAUNCHER = 'OpenHabits';
+const TIMER_FILE = 'timerStates.json';
+const OLD_MENU_TIMERS = 'loggerTimers.json';
 const PREVIEW_FILE = 'OpenHabits Logger Preview.json';
 const RECORDED = 'Recorded';
 
@@ -46,7 +48,7 @@ function isFresh(cache, now) {
     stamp.toDateString() === now.toDateString() && (!saved || saved === zone);
 }
 
-function buildModel(cache, preview, timers, now) {
+function buildModel(cache, preview, timers, now, previous = {}) {
   const menu = cache?.loggerMenu ?? preview;
   const fresh = isFresh(cache, now);
   const result = { preview: !cache?.loggerMenu && !!preview, fresh, ready: false,
@@ -75,21 +77,28 @@ function buildModel(cache, preview, timers, now) {
       check(m && !used.has(m.metricID), 'Unknown or repeated metric in ' + item.id + '.');
       used.add(m.metricID);
       if (m.dataType !== 'timestamp' && m.inputMode !== 'completion' && field.value === undefined) {
-        prompts.push({id: m.metricID, name: m.prompt || m.displayName || m.metricID, type: m.dataType});
+        prompts.push({id: m.metricID, name: field.prompt?.trim() || m.prompt || m.displayName || m.metricID, type: m.dataType});
       }
     }
     const status = cache?.reminderState?.byID?.[key];
     const complete = !!primary && !timer && primary.recordType !== 'add' && fresh &&
       status?.found !== false && status?.complete === true;
-    const running = timer && !!timers[key]?.started;
-    const pending = timer ? timers[key]?.pendingSeconds || 0 : 0;
+    // Runtime owns transitions. Mirror the native template's keys for
+    // display only, including the last pre-consolidation menu state.
+    const hasNative = timer && (key + '_startTime' in timers || key + '_pendingSeconds' in timers);
+    const started = hasNative ? timers[key + '_startTime'] : previous[key]?.started;
+    const running = timer && !!started && started !== 'null';
+    const pending = timer ? Math.floor(Number((hasNative ? timers[key + '_pendingSeconds'] : previous[key]?.pendingSeconds) || 0)) : 0;
+    const receipt = hasNative ? timers[key + '_openHabitsReceipt'] : null;
+    const unconfirmed = Number(hasNative ? receipt?.seconds || 0 : previous[key]?.unconfirmed || 0);
     const name = item.name?.trim() || primary?.displayName || item.shortcut || item.id;
-    result.items.push({item, name, prompts, complete, running, pending, unconfirmed: timer ? timers[key]?.unconfirmed || 0 : 0});
+    const move = complete && (item.completedLast ?? menu.completedLast ?? false);
+    result.items.push({item, name, prompts, complete, move, running, pending, unconfirmed: unconfirmed <= pending ? unconfirmed : 0, ticket: receipt?.ticket || ""});
   }
   result.ready = true;
-  result.completedLast = menu.completedLast === true;
+  result.completedLast = result.items.some(row => row.move);
   if (result.completedLast) {
-    result.items = result.items.filter(row => !row.complete).concat(result.items.filter(row => row.complete));
+    result.items = result.items.filter(row => !row.move).concat(result.items.filter(row => row.move));
   }
   return result;
 }
@@ -129,12 +138,12 @@ function collectEntries(item, answers, metrics) {
 }
 
 // A top-level success is not an acknowledgement for every row.
-function failures(entries, response, timer = false) {
+function failures(entries, response) {
   const results = Array.isArray(response?.metricsByID) ? response.metricsByID : [];
   return entries.flatMap(([id]) => {
     const matches = results.filter(r => r && r.metricID === id);
     const row = matches.length === 1 ? matches[0] : null;
-    const accepted = row && (row.status === 'written' || (!timer && row.status === 'kept_first'));
+    const accepted = row && (row.status === 'written' || row.status === 'late_overwritten' || row.status === 'kept_first');
     if (response?.ok === true && accepted && row.found !== false &&
         (row.errors === undefined || (Array.isArray(row.errors) && !row.errors.length))) return [];
     const reason = Array.isArray(row?.errors) && row.errors.length ? row.errors.join(', ') :
@@ -148,120 +157,56 @@ function duration(seconds) {
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(pad).join(':');
 }
 
-function updateTimer(store, item, command, now) {
-  const state = store.read(TIMER_FILE) ?? {};
-  check(typeof state === 'object' && !Array.isArray(state), 'Invalid logger timer file.');
-  const id = item.metricID;
-  const old = Object.prototype.hasOwnProperty.call(state, id) ? state[id] : {};
-  check(old && typeof old === 'object' && !Array.isArray(old) && (!old.started || Number.isFinite(Date.parse(old.started))) &&
-    (old.pendingSeconds === undefined || (Number.isSafeInteger(old.pendingSeconds) && old.pendingSeconds >= 0)),
-    'Invalid timer state. Check ' + TIMER_FILE + '.');
-  const running = !!old.started;
-  if ((running && command === 'start') || (!running && command === 'stop')) return null;
-  const start = !running || command === 'start_overwrite';
-  const startTime = start ? now.toISOString() : old.started;
-  const elapsedSeconds = start ? 0 : Math.floor((now - Date.parse(startTime)) / 1000);
-  check(elapsedSeconds >= 0, 'The timer starts in the future. Check the device clock.');
-  const prior = old.pendingSeconds || 0;
-  const pendingSeconds = prior + elapsedSeconds;
-  // Save the current interval before invoking any other shortcut.
-  state[id] = {started: start ? startTime : null, pendingSeconds,
-    // A later interval must not be cleared by confirmation of an older one.
-    unconfirmed: old.unconfirmed || (start || prior ? 0 : elapsedSeconds)};
-  store.write(TIMER_FILE, state);
-  return {start, prior, pendingSeconds, details: {
-    metricID: id, action: start ? 'start' : 'stop', startTime,
-    endTime: start ? null : now.toISOString(), elapsedSeconds
-  }};
-}
-
-function clearSeconds(store, id, submitted) {
-  const state = store.read(TIMER_FILE);
-  check(Number.isSafeInteger(state?.[id]?.pendingSeconds) && state[id].pendingSeconds >= submitted,
-    'Timer changed while saving. Verify the Sheet before resubmitting.');
-  state[id].pendingSeconds -= submitted;
-  state[id].unconfirmed = 0;
-  store.write(TIMER_FILE, state);
-}
-
 function installedName(name) {
-  check(typeof name === 'string' && name.trim() && name.trim().toLowerCase() !== 'openhabits', 'Invalid or recursive shortcut name.');
+  check(typeof name === 'string' && name.trim() && !['openhabits', LAUNCHER.toLowerCase()].includes(name.trim().toLowerCase()), 'Invalid or recursive shortcut name.');
   return name.trim();
 }
 
-async function submit(entries, env, {timed = false, menu = false} = {}) {
-  // OpenHabits Tap forwards this batch to Insights. A missing callback can
-  // mean the write already happened, so never try the other shortcut.
-  const target = menu && env.tap ? 'OpenHabits Tap' : 'Insights';
+async function submit(entries, env, {menu = false} = {}) {
+  // A missing callback can mean the write already happened. Never resubmit.
+  const payload = menu && env.tap ? {action:'submit', entries, vibrate:true} : entries;
   let response;
   try {
-    const result = await env.run(target, JSON.stringify(entries));
+    const result = await env.run(LAUNCHER, JSON.stringify(payload));
     if (result == null) throw new Error('Missing shortcut result');
     response = typeof result === 'string' ? JSON.parse(result) : result;
   } catch (_) {
-    throw new Error('No confirmation from ' + target + '. Check the Sheet before retrying.' + (timed ? ' Time retained.' : ''));
+    throw new Error('No confirmation from ' + LAUNCHER + '. Check the Sheet before retrying.');
   }
-  const failed = failures(entries, response, timed);
-  check(!failed.length, 'Check the Sheet for ' + failed.join(', ') + '. Do not repeat confirmed entries.' + (timed ? ' Time retained.' : ''));
+  const failed = failures(entries, response);
+  check(!failed.length, 'Check the Sheet for ' + failed.join(', ') + '. Do not repeat confirmed entries.');
   return RECORDED;
 }
 
-async function runTimer(row, command, env) {
-  const {item, name} = row;
-  const id = item.metricID;
-  const change = updateTimer(env.store, item, command, env.now());
-  if (!change) return command === 'start' ? 'Already running' : 'Already stopped';
-  const {start, prior, pendingSeconds, details} = change;
-  const hook = start ? item.onStart : item.onStop;
-  let warning = '';
-  if (hook) {
-    try { await env.run(installedName(hook), JSON.stringify({...details, displayName: name})); }
-    catch (_) { warning = ' Check the ' + hook + ' shortcut.'; }
+async function sendTimer(env, command) {
+  // A timer and its hooks run in the same native workflow for every launcher.
+  // Runtime provides feedback, including warnings if a stop is unconfirmed.
+  try {
+    const result = await env.run(LAUNCHER, JSON.stringify(command));
+    if (result == null) throw new Error();
+    return RECORDED;
+  } catch (_) {
+    throw new Error('Timer result unavailable. Check the timer and Sheet before trying again.');
   }
-  if (start) return name + ' started.' + warning;
-  if (!pendingSeconds) return 'No elapsed seconds.' + warning;
-  // An earlier timeout may have reached the server. Never resend uncertain
-  // additive time automatically. Review it from the menu before continuing.
-  if (prior) return 'Time retained. Review pending time in the menu before submitting.' + warning;
-  await submit([[id, duration(pendingSeconds)]], env, {timed: true});
-  clearSeconds(env.store, id, pendingSeconds);
-  return name + ' · ' + duration(pendingSeconds) + ' recorded.' + warning;
-}
-
-async function reviewTime(row, choice, seconds, env) {
-  const id = row.item.metricID;
-  const current = env.store.read(TIMER_FILE)?.[id];
-  check(!current?.started && seconds > 0 && seconds === current?.pendingSeconds, 'Time changed. Reopen the menu.');
-  if (choice === 'submit') {
-    const state = env.store.read(TIMER_FILE);
-    state[id].unconfirmed = seconds;
-    env.store.write(TIMER_FILE, state);
-    await submit([[id, duration(seconds)]], env, {timed: true});
-    clearSeconds(env.store, id, seconds);
-    return 'Pending time recorded.';
-  }
-  check(choice === 'confirmed' && current.unconfirmed > 0, 'Invalid review action.');
-  clearSeconds(env.store, id, current.unconfirmed);
-  return seconds > current.unconfirmed ? 'Previous time confirmed. Reopen the menu to submit the remaining interval.' : 'Pending time confirmed.';
 }
 
 function readModel(env) {
   const cache = env.store.read('lockoutCache.json');
   return buildModel(cache, cache?.loggerMenu ? null : env.store.preview(),
-    env.store.read(TIMER_FILE) || {}, env.now());
+    env.store.read(TIMER_FILE) || {}, env.now(), env.store.read(OLD_MENU_TIMERS) || {});
 }
 
 async function dispatch(raw, env) {
   let command = parseInput(raw);
   if (!command && !env.store.configured()) command = {action: 'settings'};
   if (command?.action === 'settings') {
-    await env.run('Insights');
+    await env.run(LAUNCHER, JSON.stringify({action:'settings'}));
     return 'Settings closed.';
   }
   if (command?.action === 'sync') {
     let before;
     try { before = env.store.read('lockoutCache.json')?.generatedAtISO; } catch (_) {}
-    await env.run('Update Lockout Cache');
+    await env.run(LAUNCHER, 'fetch_new_cache');
     if (env.store.prepare) await env.store.prepare();
     const after = env.store.read('lockoutCache.json');
     check(after?.ok === true && after.generatedAtISO && after.generatedAtISO !== before,
@@ -288,12 +233,16 @@ async function dispatch(raw, env) {
   check(!command || direct, 'Unknown item or wrong action. Check the menu ID and sync.');
   let row = direct, answers;
   if (!command || direct.prompts.length) {
-    const result = await env.choose(model, direct);
+    const visible = direct ? model : {...model, items:model.items.filter(row => !row.item.hidden)};
+    const result = await env.choose(visible, direct);
     if (!result) return null;
     if (!direct && ['settings', 'sync'].includes(result.action)) return dispatch({action: result.action}, env);
-    row = direct || model.items.find(r => r.item.id === result.id);
+    row = direct || visible.items.find(r => r.item.id === result.id);
     check(row && row.item.id === result.id, 'Invalid menu selection.');
-    if (row.item.action === 'timer' && result.review) return reviewTime(row, result.review, result.seconds, env);
+    if (row.item.action === 'timer' && result.review) {
+      check(!row.running && row.pending > 0 && row.pending === result.seconds, 'Time changed. Reopen the menu.');
+      return sendTimer(env, {action:'timer_review', id:row.item.id, review:result.review, seconds:row.pending, ticket:row.ticket});
+    }
     answers = result.answers;
   }
   const item = row.item;
@@ -301,7 +250,9 @@ async function dispatch(raw, env) {
     await env.run(installedName(item.shortcut), item.input || undefined);
     return 'Shortcut finished.';
   }
-  if (item.action === 'timer') return runTimer(row, command?.command || (row.running ? 'stop' : 'start'), env);
+  if (item.action === 'timer') {
+    return sendTimer(env, {action:'timer', id:item.id, command:command?.command || (row.running ? 'stop' : 'start')});
+  }
   return submit(collectEntries(item, answers, model.metrics), env, {menu: !command});
 }
 
@@ -386,14 +337,14 @@ function showPage(model) {
   }
   function menu() {
     root.replaceChildren(el('div', new Date().toLocaleDateString(undefined, {weekday: 'long', month: 'short', day: 'numeric'}), 'date'), el('h1', 'OpenHabits'));
-    if (model.preview) root.append(el('p', 'Preview 4 · Tap helper ' + (model.tap ? 'on' : 'off') + ' · Logs go to your live Sheet.'));
-    if (!model.ready) root.append(el('p', model.problem || 'Choose Sync OpenHabits to load your menu. Check Insights settings if you are new here.'));
+    if (model.preview) root.append(el('p', 'Preview menu · Logs go to your live Sheet.'));
+    if (!model.ready) root.append(el('p', model.problem || 'Choose Sync OpenHabits to load your menu. Check OpenHabits settings if you are new here.'));
     else if (!model.fresh) root.append(el('p', 'Status out of date. Choose Sync OpenHabits to refresh completion.'));
     else if (!model.items.length) root.append(el('p', 'No menu items yet. Add one in the editor, then choose Sync OpenHabits.'));
     const list = el('div', undefined, 'list');
     let section = false;
     for (const row of model.items) {
-      if (model.completedLast && row.complete && !section) {
+      if (model.completedLast && row.move && !section) {
         list.append(el('h2', 'Completed'));
         section = true;
       }
@@ -455,18 +406,14 @@ function storage() {
   return {
     configured: () => fm.fileExists(fm.joinPath(dir, 'settings.json')),
     async prepare() {
-      const paths = [fm.joinPath(dir, 'lockoutCache.json'), fm.joinPath(dir, TIMER_FILE),
+      const paths = [fm.joinPath(dir, 'lockoutCache.json'), fm.joinPath(dir, TIMER_FILE), fm.joinPath(dir, OLD_MENU_TIMERS),
         fm.joinPath(fm.documentsDirectory(), PREVIEW_FILE)];
       for (const path of paths) {
         if (fm.fileExists(path) && !fm.isFileDownloaded(path)) await fm.downloadFileFromiCloud(path);
       }
     },
     read: name => read(fm.joinPath(dir, name)),
-    preview: () => read(fm.joinPath(fm.documentsDirectory(), PREVIEW_FILE)),
-    write(name, state) {
-      check(name === TIMER_FILE, 'Unexpected logger file.');
-      fm.writeString(fm.joinPath(dir, name), JSON.stringify(state));
-    }
+    preview: () => read(fm.joinPath(fm.documentsDirectory(), PREVIEW_FILE))
   };
 }
 
@@ -497,7 +444,7 @@ async function launch(raw, tap) {
     now: () => new Date(), run: runShortcut, tap,
     async choose(model, direct) {
       const items = (direct ? [direct] : model.items).map(row => ({
-        id: row.item.id, action: row.item.action, name: row.name, prompts: row.prompts,
+        id: row.item.id, action: row.item.action, name: row.name, prompts: row.prompts, move: row.move,
         complete: row.complete, running: row.running, pending: row.pending, pendingLabel: duration(row.pending || 0),
         previousLabel: row.unconfirmed ? duration(row.unconfirmed) : null
       }));

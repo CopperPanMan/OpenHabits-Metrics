@@ -1,0 +1,3 @@
+# Private Apple signature and intermediate files
+.openhabits-test-*/
+__pycache__/

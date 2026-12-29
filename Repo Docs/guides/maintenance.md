@@ -14,7 +14,7 @@ Set the **Apps Script project timezone** and **Google Sheet timezone** to the in
 
 Block timezone defaults are in **Blocks → Advanced Block Settings**; individual blocks can override them.
 
-After travel or a timezone/configuration change, run **Update Lockout Cache** without input on each iOS device. It refreshes the snapshot using that device's current offset. Timed alarms still need Calendar Alarms' own synchronization.
+After travel or a timezone/configuration change, choose **Sync OpenHabits** on each iOS device. It refreshes the snapshot using that device's current offset. Timed alarms still need Calendar Alarms' own synchronization.
 
 ## Back up and change configuration
 
@@ -31,10 +31,10 @@ Changing a display name is independent of its metric ID. Changing an ID creates 
 | Metric/global/rule configuration | Save and Apply; refresh iOS caches |
 | Apps Script source files | Replace the corresponding files; **Deploy → Manage deployments → Edit → New version → Deploy** to keep the existing deployment URL |
 | iOS shared shortcut | Install the updated version, reselect imported action connections, and test it |
-| Metrics Scriptable runtime/evaluator | Rerun current Insights setup with Toggle Timer Template or Update Lockout Cache installed, or replace both named scripts manually; keep the Shortcuts bookmark |
+| Metrics Runtime, Logger or evaluator | Install a matching [OpenHabits build](../shortcut-actions/OpenHabits.md) and run it with no input to install its embedded scripts |
 | Chrome extension source | Update the local extension folder and choose Reload in `chrome://extensions` |
 
-The current inline installer replaces managed scripts after validating downloaded source; it keeps settings, cache, timer, and unlock-state files. Historical installers that skip existing files do not update them. The [runtime reference](../runtime.md) describes the current wiring and remaining on-device checks.
+The installer checks source syntax and backs up changed scripts before replacing them. Keep your own changes in separate files. For the logger flags and prompts, update `SetupV2.gs` and deploy the existing web app as a new version before syncing. See the [runtime reference](../runtime.md).
 
 The logging performance update changes `Main.gs` and `getAppConfig()` in `Config.gs`. Preserve your custom `getCodeBackedAppConfig()` settings when updating the latter. See [logging performance](../performance.md) for deployment steps, offline checks, and live timing guidance.
 
@@ -42,8 +42,8 @@ The logging performance update changes `Main.gs` and `getAppConfig()` in `Config
 
 | Symptom | Check next |
 | --- | --- |
-| Logger runs but no cell changes | Correct deployment **ID** in Insights, matching required secret, web app access set to Anyone, correct metric ID and existing row. Check Apps Script **Executions** for errors. |
-| Web app URL opened in a browser says POST is required | Expected: this server accepts JSON POST requests, not ordinary browser GET requests. Test through Insights or the [custom logger example](../developer-keys.md#recording-values-and-responses). |
+| Logger runs but no cell changes | Correct deployment **ID** in OpenHabits Settings, matching required secret, web app access set to Anyone, correct metric ID and existing row. Check Apps Script **Executions** for errors. |
+| Web app URL opened in a browser says POST is required | Expected: this server accepts JSON POST requests, not ordinary browser GET requests. Test through OpenHabits or the [custom logger example](../developer-keys.md#recording-values-and-responses). |
 | New rows are missing | Save and Apply the configuration in the Sheet panel, or use its repair action. Public logging endpoints do not create rows. |
 | Today's recording appears under yesterday | Check Late Extension Hours and timezone settings above. |
 | Repeated taps make no change | Check whether the metric keeps its first value, or rejects writes after a due-by deadline. |
@@ -51,7 +51,7 @@ The logging performance update changes `Main.gs` and `getAppConfig()` in `Config
 | Timer stop failed or timed out | Check the duration cell before retrying: an additive request may already have succeeded. See [timer guide](timers.md) and [developer review notes](../runtime-review-notes.md#toggle-timer). |
 | Run Shortcut/Run Script action is disconnected | Reselect the installed shortcut/script explicitly; a displayed imported name may retain a stale binding. |
 | Scriptable reports missing files/bookmark | Verify the **Shortcuts** bookmark, exact script names, iCloud state path, and file availability on that device. Run setup/cache refresh once unlocked. |
-| iOS rules are out of date | Run Update Lockout Cache without input; verify the saved configuration and preset event. |
+| iOS rules are out of date | Choose **Sync OpenHabits** and verify the saved configuration and preset event. |
 | App never blocks | Check automation runs immediately, current rule window, preset assignment, required metric IDs, and recorded duration. Invalid rules can be skipped; inspect server diagnostics if necessary. |
 | Notion alone fails | Follow the [Notion checks](notion.md); Sheets logging and Notion sync are separate operations. |
 

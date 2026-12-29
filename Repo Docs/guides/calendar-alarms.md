@@ -5,8 +5,8 @@
 ## Connect once
 
 1. Finish [Metrics setup](../setup.md) and install Calendar Alarms using its [Setup Guide](https://github.com/CopperPanMan/Calendar-Alarms-for-iOS/blob/main/Setup%20Guide.md).
-2. Install **Update Lockout Cache** from the [Metrics shortcut toggles](../setup.md#3-install-the-iphone-shortcuts) and follow the Scriptable steps under [Connect Insights](../setup.md#4-connect-insights). It uses your existing connection settings; Locked, Allowed, app-open automations, and blocking rules are not needed for this integration.
-3. Run **Update Lockout Cache** without input, then run **Calendar Alarms Actions** setup. Approve its permissions with your phone unlocked.
+2. In **OpenHabits**, choose **Sync OpenHabits**. Run **Calendar Alarms Actions** setup and approve permissions while the phone is unlocked.
+3. For a Calendar Alarms shortcut that looks up **Update Lockout Cache**, change its receiver name and any matching installed-shortcut check to **OpenHabits**. Preserve the `fetch_new_cache` input and numeric `cacheOK` check. Keep the former helper until all callers have moved. Changing Metrics does not edit Calendar Alarms on your device.
 
 The integration reads `Shortcuts/OpenHabits/OpenHabits Metrics/lockoutCache.json`. It does not need another web app deployment or a second secret.
 
@@ -28,10 +28,10 @@ In an alarm's task settings, enter the required metric IDs, a positive **Task Lo
 
 For example, require `last_drank`, repeat every `30` minutes, and set a small reschedule limit while testing. On a day when Last Drank is empty, paste the alarm configuration into a test event's notes and run **Calendar Alarm Engine** to sync. Let it fire, run **Metric(s) Logger Template**, and confirm that the follow-up is removed or stops repeating. If you have already tried the water demo today, use a new timestamp metric and a copy of the logger template instead.
 
-Current Calendar Alarms Actions refreshes task state for task-loop resets; a separate **Task Alarm Resetter** shortcut is not required. When calling Calendar Alarm Engine after an iOS recording, pass the original recording response if your installed Insights has that integration hook. Updating the Sheet manually changes completion state but does not rerun Metrics scoring.
+Current Calendar Alarms Actions refreshes task state for task-loop resets; a separate **Task Alarm Resetter** shortcut is not required. When calling Calendar Alarm Engine after an iOS recording, pass the original recording response as OpenHabits does for confirmed writes. Updating the Sheet manually changes completion state but does not rerun Metrics scoring.
 
 See Calendar Alarms' [Task Looping reference](https://github.com/CopperPanMan/Calendar-Alarms-for-iOS/blob/main/Feature%20Reference.md#task-looping) for the alarm behavior and [JSON reference](https://github.com/CopperPanMan/Calendar-Alarms-for-iOS/blob/main/JSON%20Alarm%20Reference.md) for raw fields. Test these features once unlocked before relying on locked-phone execution.
 
 ## End a temporary app unlock
 
-The **Locked** readout optionally creates an **Apps Unlocked** event and invokes **Calendar Alarm Engine** when installed. Select a real calendar named **App Lockout Settings** in its event action. The expiry action sends you Home, using the returned `calendarEnd` with offset `0`. This is independent of the calendar's optional all-day preset events; see [iOS temporary unlocks](ios-lockouts.md#temporary-unlocks).
+The **Locked** readout optionally creates an **Apps Unlocked** event and invokes **Calendar Alarm Engine** when installed. Select a real calendar named **App Lockout Settings** in its event action. The expiry action sends you Home, using the returned `calendarEnd` with offset `0`. This is independent of the calendar's optional all-day preset events; see [iOS temporary unlocks](ios-lockouts.md#need-a-temporary-exception).

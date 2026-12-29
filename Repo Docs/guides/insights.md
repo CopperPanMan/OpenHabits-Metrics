@@ -1,6 +1,6 @@
 # Insights
 
-**Insights** is the phone shortcut that submits metric recordings. Optional performance feedback is configured per metric; it is separate from reminders telling you what to do next.
+**OpenHabits** submits recordings and shows feedback. You can configure performance messages for each metric independently of scheduled reminders.
 
 ## Performance feedback when logging
 
@@ -8,7 +8,7 @@ Enable **Insights** for a metric in the Config Editor. Choose whether higher or 
 
 Probabilities control how often feedback is selected; an insight is not guaranteed on every recording. Comparisons also need suitable history. Text metrics do not support numeric performance comparisons.
 
-**Save and Apply**, then log through a shortcut that calls **Insights**. Start with a number or duration metric with several days of history if you want to test comparisons. The Sheet is the place to verify that the recording succeeded even when no comparison appears.
+**Save and Apply**, then log through a shortcut that calls **OpenHabits**. Start with a number or duration metric with several days of history if you want to test comparisons. The Sheet is the place to verify that the recording succeeded even when no comparison appears.
 
 ## Scheduled reminders
 
