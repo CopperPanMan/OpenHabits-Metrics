@@ -1,4 +1,4 @@
-# OpenHabits Runtime 2.1.1
+# OpenHabits Runtime 2.1.2
 
 ## Responsibility boundary
 
@@ -84,7 +84,7 @@ is `-2` points per grant.
 
 ## Configurable temporary unlocks
 
-The [editor](guides/ios-lockouts.md#temporary-unlocks) stores an optional `lockouts.temporaryUnlocks` object. The existing snapshot carries it in `cache.config.temporaryUnlocks`. No extra server requests are needed to decide access. [Allowed](shortcut-actions/Allowed.md) sends `{"op":"unlock_menu"}`, presents `choices` with `prompt` and sends `{"op":"begin_unlock","choice":"…"}` using the exact chosen text. These are direct Runtime calls. They are never interpreted as commands from a public OpenHabits input.
+The [editor](guides/ios-lockouts.md#temporary-unlocks) stores an optional `lockouts.temporaryUnlocks` object. The existing snapshot carries it in `cache.config.temporaryUnlocks`. No extra server requests are needed to decide access. [Allowed](shortcut-actions/Allowed.md) sends `{"op":"unlock_menu","includeDismiss":"1"}`, presents `choices` with `prompt` and exits silently on **Dismiss**. Only an unlock selection sends `{"op":"begin_unlock","choice":"…"}` using the exact chosen text. These are direct Runtime calls. They are never interpreted as commands from a public OpenHabits input.
 
 ```json
 {
@@ -96,7 +96,7 @@ The [editor](guides/ios-lockouts.md#temporary-unlocks) stores an optional `locko
 }
 ```
 
-Omit `onUnlock` for no action. A metric must exist. Supply a fixed number, text or `HH:MM:SS` duration, and omit `value` for a timestamp. Both the Config Editor and Sheet validate the policy. An absent section preserves the original choices. An empty list disables new grants.
+Omit `onUnlock` for no action. A metric must exist. Supply a fixed number, text or `HH:MM:SS` duration, and omit `value` for a timestamp. Both the Config Editor and Sheet validate the policy. The editor supplies Quick Unlock and Standard Unlock on creation or import when this section is missing. It preserves an explicit empty list, which disables new grants. Existing snapshots without the section retain their previous behavior until the next configuration update. Older Allowed builds omit `includeDismiss` and continue receiving only grantable choices.
 
 - Recheck availability on selection, store the rule in `lockouts.json`, then recheck the same rule against the snapshot on app opening. An early attempt resets the wait. A changed rule, disabled option or unclaimed request more than five minutes past the wait falls through to normal evaluation. A recursive `task_block` check never consumes a request.
 - On a grant, persist `unlockedUntil = floor_to_minute(now) + accessMinutes`. The two-minute minimum avoids a very short session. Cooldowns are keyed by option ID across protected apps. They run from the shared `calendarEnd` boundary. No option extends an active session.
@@ -158,6 +158,10 @@ seconds can authorize task cleanup. The runtime filters to the edited IDs
 with confirmed completion and supplies the effective tracking window.
 A missing clock, stale snapshot or failed refresh leaves the saved edit intact
 and skips cleanup.
+
+## Missed deadlines
+
+A successful response can contain `late_no_write` for a due-by metric. This is a confirmed skip. It leaves the stored value, points, cache and alarms alone. The logger and runtime continue processing other entries in the batch. Missing, duplicate or errored rows still require review. A skipped entry never acknowledges a timer.
 
 ## Timer acknowledgement
 

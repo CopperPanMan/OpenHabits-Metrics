@@ -352,3 +352,38 @@ test('a nonvirtual correction uses the Sheet clock through the fall DST change',
   assert.equal(report.completionScope.windowStartISO,'2026-11-01T09:00:00.000Z');
   assert.equal(report.completionScope.windowEndISO,'2026-11-02T10:00:00.000Z');
 });
+
+test('a late keep-first timestamp is skipped without retrying, clearing or syncing that metric',async()=>{
+  const f=createFixture({metrics:[
+    {metricID:'actual',dataType:'timestamp',recordType:'overwrite'},
+    {metricID:'deadline',dataType:'timestamp',recordType:'keep_first',timestampSettings:{writeMode:'due_by'},dates:[['tuesday','07:40']]}
+  ],now:now.toISOString()});
+  const existing=new Date('2026-10-06T06:45:00Z');
+  f.set('deadline',existing);
+  const d=device();
+  const entries=[['actual'],['deadline']];
+  const request=await d.start(entries);
+  const response=f.post(entries,'record_metric_iOS',{timezone:'UTC'});
+  assert.equal(response.ok,true);
+  const skip=response.metricsByID.find(m=>m.metricID==='deadline');
+  assert.equal(skip.status,'late_no_write');
+  assert.equal(+f.get('deadline'),+existing);
+  assert.equal(+f.get('actual'),+now);
+  for(const row of response.metricsByID) row.writeToNotion=true;
+  const plan=await d.finish('record_response',request,response);
+  assert.doesNotMatch(plan.notification,/Check the Sheet|late_no_write|Do not repeat/);
+  assert.equal(plan.runCalendarCleanup,true);
+  assert.deepEqual(plan.recordResponse.metricsByID.map(r=>r.metricID),['actual']);
+  assert.deepEqual(JSON.parse(plan.notionBody).data,[['actual']]);
+  assert.deepEqual(plan.result,clone(response));
+  const single=await d.start([['deadline']]);
+  const result=await d.finish('record_response',single,{ok:true,metricsByID:[skip]});
+  assert.equal(result.notification,'');
+  assert.equal(result.runCalendarCleanup,false);
+  assert.equal(result.updateNotion,false);
+  assert.equal(result.needsSnapshot,false);
+  for (const rows of [[],[skip,skip],[{...skip,errors:['invalid']}],[{...skip,found:false}]]) {
+    const error=await d.finish('record_response',single,{ok:true,metricsByID:rows});
+    assert.match(error.notification,/Check the Sheet/);
+  }
+});
