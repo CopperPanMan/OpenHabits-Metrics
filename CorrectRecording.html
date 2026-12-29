@@ -76,6 +76,7 @@
           value(c.previous) + ' → ' + value(c.value),
           'Using current settings from ' + p.day + ' through ' + p.through + '.',
           'Selected day  ' + points(p.targetPointsDelta) + ' points',
+          'Later days  ' + points(p.pointsDelta - p.targetPointsDelta) + ' points',
           'Total adjustment  ' + points(p.pointsDelta) + ' points',
           c.streakAfter == null ? '' : 'Latest streak  ' + value(c.streakBefore) + ' → ' + c.streakAfter,
           ...p.warnings

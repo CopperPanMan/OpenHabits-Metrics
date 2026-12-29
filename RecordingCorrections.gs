@@ -158,7 +158,12 @@ function correctionPlan_(request, now) {
     rows[id] = { index:index, old:old, formulas:formulas, next:old.slice() };
     return rows[id].next;
   }
-  function display(value) {
+  function display(value, metric) {
+    // Sheets can return duration-formatted cells as fractions of a day.
+    // Keep that original value in the write plan for comparison and recovery.
+    if (metric.dataType === 'duration' && typeof value === 'number') {
+      return secondsToDurationString_(parseStoredDurationForAdd_(value));
+    }
     return value instanceof Date ? Utilities.formatDate(value, zone, 'yyyy-MM-dd HH:mm') : value;
   }
   var daily = read(dailyPointsID), cumulative = read(cumulativePointsID);
@@ -178,7 +183,7 @@ function correctionPlan_(request, now) {
       'No daily value to remove for ' + id + '. Choose an individual metric.');
     values[target] = correctionValue_(metric, old, tuple, operation, occurred, extension);
     var runs = correctionStreaks_(metric, days, values, streak, target);
-    var change = { metricID:id, name:metric.displayName || id, previous:display(old), value:display(values[target]),
+    var change = { metricID:id, name:metric.displayName || id, previous:display(old, metric), value:display(values[target], metric),
       pointsDelta:0, targetPointsDelta:0, streakBefore:streak ? streak[days.length-1] : null,
       streakAfter:streak ? runs[days.length-1].after : null };
     if (points && metric.dataType === 'duration' && normalizeRecordType_(metric.recordType) === 'add') {

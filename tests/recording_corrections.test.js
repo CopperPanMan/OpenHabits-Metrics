@@ -93,6 +93,19 @@ test('group edits add a duration without operating a timer and Correct replaces 
   assert.equal(f.get('work',4),'00:02:00');
   assert.equal(f.get('cumulative'),12);
 });
+test('a numeric Sheet duration previews as elapsed time and is unchanged until confirmation',()=>{
+  const f=sheet();
+  const numeric=(60*60+15*60)/86400;
+  f.set('work',numeric,4);
+  const addition={entries:[['work','00:20:00']],time:undefined};
+  const p=f.preview(addition);
+  assert.equal(p.preview.changes[0].previous,'01:15:00');
+  assert.equal(p.preview.changes[0].value,'01:35:00');
+  assert.equal(f.get('work',4),numeric);
+  assert.equal(f.counts.writes.length,0);
+  assert.equal(f.apply(p.token,addition).ok,true);
+  assert.equal(f.get('work',4),'01:35:00');
+});
 test('supports missing columns and more than a week of history without individual cell reads',()=>{
   const f=sheet({days:40});
   const old=f.grid[0].slice(2);
