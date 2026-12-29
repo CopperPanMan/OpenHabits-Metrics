@@ -123,6 +123,10 @@
       $(`tab-${btn.dataset.tab}`).classList.add('active');
       setTabExplainer(btn.dataset.tab);
       if (btn.dataset.tab === 'logger') renderLogger();
+      if (btn.dataset.tab === 'blocks') {
+        const controls = $('tab-blocks').querySelector('.temporary-unlocks');
+        if (controls) controls.replaceWith(renderUnlocks());
+      }
     });
   });
 
@@ -666,9 +670,17 @@
   const editingRefs = new WeakMap();
   function setMetricId(metric, id, supportingInputs = {}) {
     replaceLayoutToken('metrics', itemToken('metrics', metric), `item:${id}`);
-    if (state.loggerMenu && state.metricSettings.includes(metric)) {
+    if (state.metricSettings.includes(metric)) {
       const unique = metric.metricID && !state.metricSettings.some(m => m !== metric && m.metricID === metric.metricID);
-      for (const item of state.loggerMenu.items) {
+      const unlocks = state.lockouts?.temporaryUnlocks?.items;
+      if (Array.isArray(unlocks)) for (const option of unlocks) {
+        const ref = option?.onUnlock;
+        if (ref?.action === 'log' && ref.metricID === metric.metricID && (unique || editingRefs.get(ref) === metric)) {
+          editingRefs.set(ref, metric);
+          ref.metricID = id;
+        }
+      }
+      for (const item of state.loggerMenu?.items || []) {
         for (const ref of item.action === 'timer' ? [item] : item.fields || []) {
           if (ref.metricID === metric.metricID && (unique || editingRefs.get(ref) === metric)) {
             editingRefs.set(ref, metric);
@@ -1190,6 +1202,180 @@
     root.appendChild(insightSec);
 
     return root;
+  }
+
+  // Shared contract with the Config Editor and the bound Sheet. Keep both
+  // validators in sync so a pasted configuration receives the same checks.
+  function openHabitsTemporaryUnlockIssues_(config) {
+    const policy = (config.lockouts || {}).temporaryUnlocks;
+    if (policy === undefined) return [];
+    if (!policy || policy.version !== 1 || !Array.isArray(policy.items)) {
+      return [{message:'Temporary Unlocks requires version 1 and an ordered list of options.'}];
+    }
+    const ids = new Set(), names = new Set(), errors = [];
+    const metrics = Array.isArray(config.metricSettings) ? config.metricSettings : [];
+    policy.items.forEach((item,index) => {
+      const fail = (field, message) => errors.push({index, field, message:'Unlock option ' + (index+1) + ' · ' + message});
+      if (!item || typeof item !== 'object') return fail('Option name','Invalid option.');
+      if (typeof item.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(item.id) || ids.has(item.id)) {
+        fail('Option name','Each option needs a unique ID.');
+      }
+      ids.add(item.id);
+      const name = typeof item.name === 'string' ? item.name.trim().toLowerCase() : '';
+      if (!name || /[\r\n]/.test(name) || names.has(name)) fail('Option name','Choose a unique name on one line.');
+      names.add(name);
+      if (typeof item.enabled !== 'boolean') fail('Enabled','Choose whether this option is enabled.');
+      if (!Number.isSafeInteger(item.waitSeconds) || item.waitSeconds < 0 || item.waitSeconds > 86400) {
+        fail('Wait (seconds)','Use a whole number of seconds from 0 to 86400.');
+      }
+      if (!Number.isSafeInteger(item.accessMinutes) || item.accessMinutes < 2 || item.accessMinutes > 1440) {
+        fail('Access up to (minutes)','Use 2 to 1440 whole minutes for the expiry alarm.');
+      }
+      if (!Number.isSafeInteger(item.cooldownMinutes) || item.cooldownMinutes < 0 ||
+          !Number.isSafeInteger(item.cooldownMinutes * 60000) || item.cooldownMinutes * 60000 > 8e15) {
+        fail('Cooldown (minutes)','Use a nonnegative whole number of minutes.');
+      }
+      const hook = item.onUnlock;
+      if (hook === undefined) return;
+      if (hook && hook.action === 'shortcut') {
+        const name = typeof hook.shortcut === 'string' ? hook.shortcut.trim() : '';
+        if (!name || /^(allowed|locked|openhabits|openhabits test)$/i.test(name)) {
+          fail('Shortcut name','Choose a separate installed shortcut. Avoid a loop back to OpenHabits.');
+        }
+      } else if (hook && hook.action === 'log') {
+        const metric = metrics.find(m => m && m.metricID === hook.metricID);
+        if (!metric) return fail('Metric','Select a configured metric.');
+        const v = hook.value;
+        switch (metric.dataType) {
+          case 'number':
+            if (!Number.isFinite(v)) fail('Value','Enter a numeric value.');
+            break;
+          case 'duration':
+            if (typeof v !== 'string' || !/^-?\d{2}:[0-5]\d:[0-5]\d$/.test(v)) fail('Value','Use HH:MM:SS for the duration.');
+            break;
+          case 'text':
+            if (typeof v !== 'string' || !v.trim() || /^\s*=/.test(v)) fail('Value','Enter text without a leading formula.');
+            break;
+          case 'timestamp':
+            if (v !== undefined) fail('Metric','A timestamp records the grant time automatically. Reselect this metric.');
+            break;
+          default: fail('Metric','Unsupported metric type.');
+        }
+      } else fail('On unlock','Choose a valid action.');
+    });
+    return errors;
+  }
+
+  function customizeUnlocks() {
+    state.lockouts.temporaryUnlocks = {version:1,items:[
+      {id:'quick',name:'Quick Unlock',enabled:true,waitSeconds:0,accessMinutes:2,cooldownMinutes:10},
+      {id:'standard',name:'Standard Unlock',enabled:true,waitSeconds:120,accessMinutes:10,cooldownMinutes:30}
+    ]};
+  }
+
+  function unlockMetric(id) {
+    const hook = {action:'log',metricID:id};
+    const metric = state.metricSettings.find(m => m.metricID === id);
+    if (metric && metric.dataType !== 'timestamp') hook.value = metric.dataType === 'number' ? 1 : '';
+    return hook;
+  }
+
+  function renderUnlocks() {
+    const container = toggleSection('Temporary Unlocks','temporary-unlocks',false,
+      'Choose what Allowed offers on iPhone. These settings apply across protected apps and leave Chrome unchanged.');
+    container.classList.add('temporary-unlocks');
+    const policy = state.lockouts.temporaryUnlocks;
+    if (policy === undefined) {
+      container.append(fieldHint('Allowed currently offers the original 60-second and 30-second waits. Customize to start with Quick Unlock and Standard Unlock. Update Allowed and Locked before applying your changes.'),
+        button('Customize unlocks','secondary',() => { customizeUnlocks(); renderAll(); }));
+      return container;
+    }
+    const reset = button('Use original unlocks','secondary',() => { delete state.lockouts.temporaryUnlocks; renderAll(); });
+    if (policy?.version !== 1 || !Array.isArray(policy.items) || policy.items.some(x => !x || typeof x !== 'object')) {
+      container.append(fieldHint('Invalid options. Fix your imported configuration or restore the original unlocks.'),reset);
+      return container;
+    }
+    container.append(fieldHint('Run Allowed to request access. The wait starts on selection. Access starts on the next eligible app opening and ends on a whole minute, up to 59 seconds early. Each cooldown starts at expiry and covers all protected apps for that option.'));
+    if (!policy.items.some(x => x.enabled)) container.append(fieldHint('Temporary unlocks are off. Normal app protection still applies.'));
+    policy.items.forEach((item,index) => {
+      const card = toggleSection('', 'unlock-' + item.id, false);
+      card.classList.add('unlock-card');
+      card.dataset.unlockIndex = String(index);
+      const title = card.querySelector('summary span');
+      function summary() {
+        const wait = item.waitSeconds === 0 ? 'Instant' : 'Wait ' + item.waitSeconds + 's';
+        title.textContent = (item.name || 'Unnamed unlock') + ' · ' + (item.enabled ?
+          wait + ' · Up to ' + item.accessMinutes + ' min · ' + (item.cooldownMinutes ? item.cooldownMinutes + ' min cooldown' : 'No cooldown') : 'Disabled');
+      }
+      summary();
+      const controls = document.createElement('div');
+      controls.className = 'row gap unlock-controls';
+      const enabled = document.createElement('label');
+      enabled.className = 'check-option';
+      enabled.append(makeCheck(item.enabled, v => { item.enabled = v; renderAll(); }), ' Enabled');
+      controls.append(enabled);
+      for (const [step,label] of [[-1,'Move up'],[1,'Move down']]) {
+        const move = button(label,'secondary',() => {
+          policy.items.splice(index+step,0,policy.items.splice(index,1)[0]);
+          renderAll();
+        });
+        move.disabled = !policy.items[index+step];
+        controls.append(move);
+      }
+      controls.append(button('Remove','danger',() => { policy.items.splice(index,1); renderAll(); }));
+      const grid = document.createElement('div');
+      grid.className = 'grid';
+      field(grid,'Option name',makeInput({value:item.name,onChange:v => {item.name=v;summary();}}),'Shown in the Allowed list.');
+      for (const [key,label,min,help] of [
+        ['waitSeconds','Wait (seconds)',0,'Zero allows immediate access. Reopening early restarts a positive wait.'],
+        ['accessMinutes','Access up to (minutes)',2,'Minimum 2 minutes so the alarm always has at least one minute of lead time.'],
+        ['cooldownMinutes','Cooldown (minutes)',0,'Time after expiry before this option can be used again. Zero disables the cooldown.']
+      ]) {
+        const input = makeInput({type:'number',value:item[key],min,step:1,onChange:v => {
+          item[key] = input.value === '' ? null : v; summary();
+        }});
+        field(grid,label,input,help);
+      }
+      const hook = item.onUnlock;
+      field(grid,'On unlock',makeSelect([
+        {value:'none',label:'None'},{value:'log',label:'Log a metric'},{value:'shortcut',label:'Run a shortcut'}
+      ],hook?.action || 'none',v => {
+        if (v === 'none') delete item.onUnlock;
+        else item.onUnlock = v === 'log' ? unlockMetric('') : {action:'shortcut',shortcut:''};
+        renderAll();
+      }),'Runs once when access is granted. Reopening during that session does not repeat it.');
+      if (hook?.action === 'shortcut') {
+        field(grid,'Shortcut name',makeInput({value:hook.shortcut,onChange:v => hook.shortcut=v}),
+          'Use the exact name of an installed shortcut. It receives no input.');
+      }
+      if (hook?.action === 'log') {
+        field(grid,'Metric',metricReferenceSelect(hook.metricID,id => {
+          item.onUnlock = unlockMetric(id); renderAll();
+        }),'For a count, use a number metric with Add and a value of 1. Configure any points on that metric.');
+        const metric = state.metricSettings.find(m => m.metricID === hook.metricID);
+        if (metric && metric.dataType !== 'timestamp') {
+          const number = metric.dataType === 'number';
+          const input = makeInput({type:number ? 'number' : 'text',value:hook.value,onChange:v => {
+            hook.value = number && input.value === '' ? null : v;
+          }});
+          if (metric.dataType === 'duration') input.placeholder = 'HH:MM:SS';
+          field(grid,'Value',input,'Use a fixed value. Duration values use HH:MM:SS.');
+        } else if (metric) grid.append(fieldHint('The timestamp is recorded automatically.'));
+      }
+      card.append(controls,grid);
+      container.append(card);
+    });
+    const actions = document.createElement('div');
+    actions.className = 'row gap';
+    actions.append(button('+ Add unlock option','',() => {
+      const id = uniqueId('unlock',new Set(policy.items.map(item => item.id)));
+      const name = uniqueId('Unlock',new Set(policy.items.map(item => normalizedMetricId(item.name || ''))));
+      policy.items.push({id,name:name.replace('unlock','Unlock').replace('_',' '),enabled:true,waitSeconds:60,accessMinutes:10,cooldownMinutes:0});
+      sectionOpenState.set('unlock-' + id,true);
+      renderAll();
+    }),reset);
+    container.append(actions,fieldHint('Apply the configuration to the Sheet, then choose Sync OpenHabits on the phone. Update the Allowed and Locked shortcuts once to use these options.'));
+    return container;
   }
 
   function renderBlockSettings() {
@@ -1881,6 +2067,7 @@
     presets.appendChild(presetRow);
     presets.appendChild(learnMore);
     root.appendChild(presets);
+    root.appendChild(renderUnlocks());
     root.appendChild(renderBlockSettings());
     if (!state.lockouts.blocks.length) {
       const empty = document.createElement('p');
@@ -2061,6 +2248,9 @@
     const fail = (message, target) => issues.push({ message, target });
     validateStorageIds(state, fail);
     loggerIssues(fail);
+    for (const issue of openHabitsTemporaryUnlockIssues_(state)) {
+      fail(issue.message, validationTarget('blocks',null,issue.field,{unlockIndex:issue.index,action:issue.field ? undefined : 'Use original unlocks'}));
+    }
     const metricIds = state.metricSettings.map(metric => metric.metricID).filter(Boolean);
     const duplicateMetricIds = metricIds.filter((id, index) => metricIds.indexOf(id) !== index);
     if (duplicateMetricIds.length) {
@@ -2140,7 +2330,8 @@
     }
     const card = target.itemKey ? [...root.querySelectorAll('.editor-card')].find(item => item.dataset.itemKey === target.itemKey) : root;
     if (!card) return;
-    const scope = target.dateIndex !== undefined ? card.querySelector(`[data-date-index="${target.dateIndex}"]`) : card;
+    const scope = target.unlockIndex !== undefined ? root.querySelector('[data-unlock-index="' + target.unlockIndex + '"]') :
+      target.dateIndex !== undefined ? card.querySelector(`[data-date-index="${target.dateIndex}"]`) : card;
     const controls = scope ? [...scope.querySelectorAll('[data-field]')].filter(control => control.dataset.field === target.field) : [];
     const action = target.action ? [...card.querySelectorAll('button')].find(control => control.textContent === target.action) : null;
     let control = controls[target.occurrence || 0] || action || (scope && scope !== card ? scope.querySelector('[data-field]') : null) || (card !== root ? card.firstElementChild : null);
