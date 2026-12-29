@@ -131,6 +131,21 @@ Each row corresponds to one serialized action including **End If**. Names in bac
 
 [Toggle Timer Template](Toggle%20Timer%20Template.md), QR codes and the foreground menu all send the same timer command. Runtime resolves the menu item locally, saves the transition and returns an optional configured hook for native execution. A start, an explicit no-op or a stop with uncertain prior time skips HTTP. A normal stop saves the interval before the hook and only clears it after a matching acknowledgment. Direct commands stay in Shortcuts unless a hook itself opens an app.
 
+## Historical recordings
+
+Rebuild the shortcut to embed the updated Logger and Runtime. The 93 actions above stay in the same order. The Scriptable menu gathers the tracking day, a metric or group, the operation and any inputs. It calls this shortcut twice only when the user confirms.
+
+| Step | Native actions above | Behavior |
+| --- | --- | --- |
+| Open menu | 1–38 | Manual launch updates the embedded scripts. Choose **Log Retroactively** in Scriptable. |
+| Preview | 1–28, 49–59 | Runtime prepares `correction_preview`. The existing POST and response actions pass the preview through unchanged. |
+| Return | 92–93 | Output the preview dictionary to the existing WebView. Cancel or dismiss to stop. |
+| Confirm | 1–28, 49–59 | Send `correction_apply` with the same request and its one-use token. |
+| Refresh | 60–71 | Request the current snapshot only after a confirmed correction. |
+| Finish | 83–93 | Show the result and return it. No live task completion, timer hooks or Notion writes run. |
+
+See [correction setup and device checks](../guides/corrections.md). No changes are required to personal timer or metric shortcuts.
+
 ## What to verify on iPhone
 
 1. Run twice without input. Verify setup happens once, then the menu opens. Check scrolling, **Cancel**, automatic dismissal and vibration. iOS can return to Scriptable after a callback.

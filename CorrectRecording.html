@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>
+    body{font:15px/1.45 system-ui,sans-serif;color:#173534;margin:12px 18px}
+    h2{font-size:21px;margin:0}p{margin:8px 0 14px}label{display:block;font-weight:600;padding:7px 0}
+    button,select,input,textarea{box-sizing:border-box;width:100%;padding:10px;font:inherit;border-radius:8px;border:1px solid #bccccc;background:white;color:inherit}
+    select,input,textarea{margin-top:6px}button{cursor:pointer;margin-top:10px;font-weight:600}
+    button.primary{background:#006e60;border-color:#006e60;color:white}button:disabled{opacity:.5}
+    #message{color:#992f19}#summary{white-space:pre-wrap;overflow-wrap:anywhere;background:#eff6f4;padding:16px;border-radius:10px}
+    small{color:#496360}
+  </style>
+</head>
+<body>
+  <input id="selection" type="hidden" value="<?= JSON.stringify(selection) ?>">
+  <h2 id="name"></h2><p id="date"></p>
+  <form id="editor">
+    <label>Change<select id="op"><option value="log">Log</option><option value="correct">Correct the daily value</option><option value="remove">Remove the daily value</option></select></label>
+    <label id="field"><span id="label"></span><input id="value" required></label>
+    <small id="help"></small>
+    <button class="primary">Preview changes</button>
+  </form>
+  <section id="review" hidden>
+    <p id="summary"></p>
+    <button id="save" class="primary">Confirm correction</button>
+    <button id="back">Edit</button>
+  </section>
+  <p role="status" id="message"></p>
+  <script>
+    const cell = JSON.parse(document.getElementById('selection').value);
+    const $ = id => document.getElementById(id);
+    const timestamp = cell.type === 'timestamp';
+    const points = n => (n > 0 ? '+' : '') + Number(n.toFixed(4));
+    const value = v => v === '' ? 'empty' : v;
+    $('name').textContent = cell.name;
+    $('date').textContent = cell.day + ' · ' + cell.timezone + ' · Currently ' + value(cell.value);
+    $('op').value = cell.value === '' ? 'log' : 'correct';
+    if (cell.additive) $('op').options[0].textContent = 'Add to the daily value';
+    function render() {
+      const remove = $('op').value === 'remove';
+      $('field').hidden = remove;
+      $('value').disabled = remove;
+      $('label').textContent = timestamp ? 'Actual completion time' : cell.type === 'duration' ? 'Duration (HH:MM:SS)' : 'Value';
+      $('value').type = timestamp ? 'time' : 'text';
+      $('value').value = $('op').value === 'correct' ? cell.value : '';
+      $('help').textContent = remove ? 'This clears the entire daily value, including any additions.' :
+        timestamp && cell.extension ? 'Times before the ' + cell.extension + 'h cutoff belong to the following calendar morning.' : '';
+    }
+    $('op').onchange = render;
+    render();
+    let request, token;
+    function busy(active) {
+      document.querySelectorAll('button,select').forEach(el => el.disabled = active);
+      $('value').readOnly = active;
+      $('message').textContent = active ? 'Checking the Sheet…' : '';
+    }
+    function fail(error) {
+      busy(false);
+      $('back').click();
+      $('message').textContent = error.message || 'Check the Sheet before retrying.';
+    }
+    $('back').onclick = () => { $('editor').hidden = false; $('review').hidden = true; token = null; };
+    $('editor').onsubmit = event => {
+      event.preventDefault();
+      const operation = $('op').value, input = $('value').value;
+      request = {day:cell.day,operation,entries:[timestamp || operation === 'remove' ? [cell.id] : [cell.id,input]]};
+      if (timestamp && operation !== 'remove') request.time = input;
+      busy(true);
+      google.script.run.withFailureHandler(fail).withSuccessHandler(reply => {
+        busy(false);
+        if (!reply.ok) return fail(new Error(reply.errors.join(' ')));
+        token = reply.token;
+        const p = reply.preview, c = p.changes[0];
+        $('summary').textContent = [
+          value(c.previous) + ' → ' + value(c.value),
+          'Using current settings from ' + p.day + ' through ' + p.through + '.',
+          'Selected day  ' + points(p.targetPointsDelta) + ' points',
+          'Later days  ' + points(p.pointsDelta - p.targetPointsDelta) + ' points',
+          'Total adjustment  ' + points(p.pointsDelta) + ' points',
+          c.streakAfter == null ? '' : 'Latest streak  ' + value(c.streakBefore) + ' → ' + c.streakAfter,
+          ...p.warnings
+        ].filter(Boolean).join('\n');
+        $('editor').hidden = true;
+        $('review').hidden = false;
+      }).openHabitsCorrectionPreview(request);
+    };
+    $('save').onclick = () => {
+      if (!token) return;
+      busy(true);
+      google.script.run.withFailureHandler(fail).withSuccessHandler(reply => {
+        busy(false);
+        if (!reply.ok) return fail(new Error(reply.errors.join(' ')));
+        $('review').hidden = true;
+        $('message').style.color = '#006e60';
+        $('message').textContent = 'Saved. Choose Sync OpenHabits on your phone to refresh its menu.';
+      }).openHabitsCorrectionApply(request, token);
+    };
+  </script>
+</body>
+</html>

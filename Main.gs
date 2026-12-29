@@ -530,6 +530,12 @@ function handleApiRequest_(request) {
   writeToNotion = undefined;
   firstHabitofDay = 0;
   try {
+    // Serialize recordings with historical edits so an insertion cannot move
+    // the active column between selection and flush.
+    if (typeof withRecordingLock_ === 'function' &&
+        (request.key === 'record_metric_iOS' || request.key === 'record_metric_notion')) {
+      return withRecordingLock_(function () { return handleApiRequestWithContext_(request); });
+    }
     return handleApiRequestWithContext_(request);
   } finally {
     openHabitsRequestContext_ = previousContext;
@@ -541,6 +547,9 @@ function handleApiRequestWithContext_(request) {
   key = request.key;
   requestTimezone = request.timezone || '';
   requestClientNow = request.clientNow || '';
+  if (key === 'correction_preview' || key === 'correction_apply') {
+    return respondJson_(recordingCorrection_(request.rawBody.data, key === 'correction_apply'));
+  }
   if (isHabitsV2Key_(key)) {
     loadSettings(key);
     activeCol = ensureTodayColumn_(sheet1, currentTimeStamp);
@@ -614,6 +623,9 @@ function handleApiRequestWithContext_(request) {
       } catch (ignored) {
         console.warn('Skipped invalid logger menu.');
       }
+    }
+    if (typeof recordingCorrection_ === 'function') {
+      snapshot.correctionClock = {timezone:Session.getScriptTimeZone(), extension:Number(getAppConfig().lateExtensionHours || 0)};
     }
     return respondJson_(snapshot);
   }
@@ -2738,6 +2750,10 @@ function writeStreakToSheet_(streaksID, streakValue, activeColInput, optionalShe
 }
 
 function recomputeAllStreaks() {
+  return typeof withRecordingLock_ === 'function' ? withRecordingLock_(recomputeAllStreaksLocked_) : recomputeAllStreaksLocked_();
+}
+
+function recomputeAllStreaksLocked_() {
   var config = getAppConfig();
   var metricSettings = Array.isArray(config.metricSettings) ? config.metricSettings : [];
   var warnings = [];

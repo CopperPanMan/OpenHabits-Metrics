@@ -366,8 +366,10 @@ function openHabitsSetupStatus() {
 }
 
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('OpenHabits')
-    .addItem('Open OpenHabits', 'openHabitsShowLauncher').addToUi();
+  var menu = SpreadsheetApp.getUi().createMenu('OpenHabits')
+    .addItem('Open OpenHabits', 'openHabitsShowLauncher');
+  if (typeof openHabitsCorrectSelection === 'function') menu.addItem('Correct Recording', 'openHabitsCorrectSelection');
+  menu.addToUi();
   if (openHabitsShouldAutoOpen_()) openHabitsShowLauncher();
 }
 
