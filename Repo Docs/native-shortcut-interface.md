@@ -16,10 +16,14 @@ Keep command names, List positions, response keys, types, and meanings stable. N
 | --- | --- |
 | `app_open` / `["app_open", Shortcut Input]` | Dictionary with `route` Text (`allow`, `block`, `evaluate`), notification Text when appropriate, and existing grant/evaluation fields |
 | `["evaluator_input", OpenResult, PresetTitle]` | JSON Text for lockouts.js, including `cache` and `presetOverride` |
-| `begin_legitimate` / `begin_penalty` | Dictionary with notification Text |
+| `begin_legitimate` / `begin_penalty` | Dictionary with notification Text. These original requests are unavailable with a custom menu. |
+| `unlock_menu` or `{"op":"unlock_menu"}` | Dictionary with `choices` (list of Text), `prompt` (Text) and `notification` (Text, empty when choices are available) |
+| `["begin_unlock", Choice]` or `{"op":"begin_unlock","choice":"…"}` | Dictionary with notification Text. Supply a complete choice from the current list. |
 | `["cache_prepare", original input]` | Dictionary retaining legacy `updatedState` (Number 1 or empty Text), plus numeric `cacheOK` 0/1; `url`, `secret`, and `clientNow` Text when native HTTP is required |
 | `["cache_commit", native HTTP response]` | Dictionary with numeric `cacheOK` 0/1 and notification Text on rejection |
 | `["timer_ack", metric ID, submitted seconds, recording response]` | Dictionary with numeric `acknowledged` 0/1, `remainingPending` Number on acknowledgement, and notification Text |
+
+[Allowed](shortcut-actions/Allowed.md) sends both menu operations directly to Runtime. [Locked](shortcut-actions/Locked.md) checks `calendarEnd` for a new grant. Only there, read `unlockShortcut` and `unlockInput` as Text. When the former is populated, run that installed shortcut once with the supplied input or no input if empty. Existing active sessions have no new grant. See [temporary unlocks](runtime.md#configurable-temporary-unlocks).
 
 Cache and recording responses accept Dictionary or JSON Text. Update Lockout Cache returns its entire selected status Dictionary; Calendar Alarms Actions reads numeric `cacheOK`. The old `updatedState` field remains supported inside Runtime results. `ok` and recording `writeToNotion` are Booleans, not numeric status fields. Preserve `metricsByID` capitalization and the first recording response as the final result.
 

@@ -82,9 +82,29 @@ Penalty notifications omit the numeric cost. The optional **Log Screen Time Lock
 Off** logger determines the actual deduction; the recommended configurable value
 is `-2` points per grant.
 
+## Configurable temporary unlocks
+
+The [editor](guides/ios-lockouts.md#temporary-unlocks) stores an optional `lockouts.temporaryUnlocks` object. The existing snapshot carries it in `cache.config.temporaryUnlocks`. No extra server requests are needed to decide access. [Allowed](shortcut-actions/Allowed.md) sends `{"op":"unlock_menu"}`, presents `choices` with `prompt` and sends `{"op":"begin_unlock","choice":"…"}` using the exact chosen text. These are direct Runtime calls. They are never interpreted as commands from a public OpenHabits input.
+
+```json
+{
+  "version": 1,
+  "items": [
+    {"id":"quick","enabled":true,"name":"Quick Unlock","waitSeconds":0,"accessMinutes":2,"cooldownMinutes":10,"onUnlock":{"action":"log","metricID":"unlock_count","value":1}},
+    {"id":"standard","enabled":true,"name":"Standard Unlock","waitSeconds":120,"accessMinutes":10,"cooldownMinutes":30,"onUnlock":{"action":"shortcut","shortcut":"Write a reason"}}
+  ]
+}
+```
+
+Omit `onUnlock` for no action. A metric must exist. Supply a fixed number, text or `HH:MM:SS` duration, and omit `value` for a timestamp. Both the Config Editor and Sheet validate the policy. An absent section preserves the original choices. An empty list disables new grants.
+
+- Recheck availability on selection, store the rule in `lockouts.json`, then recheck the same rule against the snapshot on app opening. An early attempt resets the wait. A changed rule, disabled option or unclaimed request more than five minutes past the wait falls through to normal evaluation. A recursive `task_block` check never consumes a request.
+- On a grant, persist `unlockedUntil = floor_to_minute(now) + accessMinutes`. The two-minute minimum avoids a very short session. Cooldowns are keyed by option ID across protected apps. They run from the shared `calendarEnd` boundary. No option extends an active session.
+- On this first grant only, [Locked](shortcut-actions/Locked.md) gets `penalty: false`, `unlockShortcut` and `unlockInput`. These are empty strings for no action, a shortcut name and empty input for a custom shortcut, or `OpenHabits` and a direct JSON batch for a metric. Save the expiry event before the optional action. A failed downstream step leaves the local deadline in place. Active reentry omits `calendarEnd` and never retries that action.
+
 ## Earlier session end and immediate reentry
 
-Waits remain 30 seconds for penalty and 60 seconds for legitimate unlocks. An
+For the original menu only, waits remain 30 seconds for penalty and 60 seconds for legitimate unlocks. An
 attempt is valid through exactly five minutes; later attempts fall through
 without clearing fields. Early entry restarts the complete wait. Granting clears
 unlockType. Only penalty grants request the optional penalty logger.

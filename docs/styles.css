@@ -355,3 +355,11 @@ button.chip-remove { border: 0; border-radius: 999px; padding: 0; width: 1.35rem
 #exportText[hidden] { display: none; }
 .logger-card > .section, #tab-logger > .section { margin-top: 1rem; }
 .logger-card > .section button { margin-top: .7rem; }
+
+.temporary-unlocks .unlock-card { background:var(--panel); margin:.75rem 0; }
+.temporary-unlocks .unlock-controls { margin:.85rem 0; }
+.temporary-unlocks .unlock-controls button { padding:.4rem .75rem; }
+.temporary-unlocks .grid { grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr)); }
+.temporary-unlocks .grid input, .temporary-unlocks .grid select { width:100%; min-width:0; }
+.temporary-unlocks .grid > * { min-width:0; }
+.temporary-unlocks summary span { overflow-wrap:anywhere; }

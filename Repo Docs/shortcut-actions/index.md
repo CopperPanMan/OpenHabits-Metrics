@@ -4,8 +4,8 @@
 
 | Optional shortcut | Native actions |
 | --- | --- |
-| Locked | [Evaluate rules, choose a preset and redirect blocked apps](Locked.md) |
-| Allowed | [Handle a temporary unlock](Allowed.md) |
+| Locked | [Evaluate rules and apply the 13-action unlock update](Locked.md) |
+| Allowed | [Build the 29-action temporary unlock chooser](Allowed.md) |
 | Toggle Timer Template | [Build a dedicated timer icon with the 11-action template](Toggle%20Timer%20Template.md) |
 
 For a dedicated metric button, use the [short logger example](Metric%28s%29%20Logger%20Template.md) or copy a command from the Config Editor. No extra download is required.

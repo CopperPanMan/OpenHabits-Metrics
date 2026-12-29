@@ -64,14 +64,37 @@ Choose **Sync OpenHabits** after changing configuration, after changing timezone
 <a id="temporary-unlocks"></a>
 ### Need a temporary exception?
 
-Run **Allowed** without input. Choose a legitimate unlock (60-second wait) or a penalty unlock (30-second wait). Leave the protected app closed while waiting, then reopen it to complete the request. Entering early restarts the wait; complete the attempt within five minutes.
+Run **Allowed** without input. Choose an option, leave the protected app closed during the wait, then open it. Early entry restarts the wait. Opening another protected app during a session keeps the same deadline.
 
-Runtime 1.2.0 uses a whole-minute deadline: legitimate access lasts up to 19 minutes and penalty access up to 9 minutes, sometimes almost a minute shorter. Once that session expires, the next app opening checks your ordinary rules again.
+#### Customize the menu
+
+The existing shortcuts and original menu keep working if you leave **Temporary Unlocks** alone. To change those options, make these updates once.
+
+1. Use the Config Editor and `SetupV2.gs` from this release. Update the bound Apps Script project and its existing deployment. [Rebuild OpenHabits](../shortcut-actions/OpenHabits.md) and run it to install the updated **OpenHabits Runtime**. The 93 native actions are unchanged.
+2. Update [Allowed](../shortcut-actions/Allowed.md) to show the synced list and [Locked](../shortcut-actions/Locked.md) to handle the optional action on a new grant. The previous iCloud downloads contain the original menu. Keep your personal automation, blocking app and calendar choices.
+3. In the Config Editor select **Blocks → Temporary Unlocks → Customize unlocks**. Start with these editable options.
+
+| Option | Wait | Access up to | Cooldown after access ends | On unlock |
+| --- | --- | --- | --- | --- |
+| Quick Unlock | Instant | 2 minutes | 10 minutes | None |
+| Standard Unlock | 120 seconds | 10 minutes | 30 minutes | None |
+
+Expand an option to change its name, enable it, set its times or choose **On unlock**. Reorder, remove or add options. Disabling all of them turns off temporary requests. **Use original unlocks** restores the original menu. Use **Finish and Copy**, **Save and Apply** in the Sheet and then **Sync OpenHabits** on the phone after each change. Subsequent edits require no shortcut rebuild.
+
+- **Wait** accepts 0 to 86,400 seconds. A zero wait is ready immediately. Open a protected app within five minutes after the wait ends. Choosing a different option replaces a pending request.
+- **Access up to** accepts 2 to 1,440 whole minutes. Expiry uses the same whole minute as the optional Clock alarm. A two-minute grant at 12:00:37 ends at 12:02:00. This leaves at least a minute even if you open the app just before the minute changes.
+- **Cooldown** is in whole minutes, starting at expiry. Set zero to allow immediate reuse. Cooldowns apply to the selected option across all protected apps. For the example above, Quick Unlock returns at 12:12. Standard Unlock has its own cooldown. Allowing only Quick Unlock gives you a single exception with a shared ten-minute cooldown.
+- **Log a metric** uses the selected metric's normal recording and points rules. To count unlocks, choose a numeric metric with **Add** and a value of `1`. Assign negative points to it if desired. A timestamp records automatically. Text and duration metrics use a fixed value.
+- **Run a shortcut** calls a shortcut by its exact name with no input. Choose a shortcut you trust and have tested. For example, use a shortcut that asks why you need access. The action runs after access starts. A missing shortcut or failed log cannot revoke the grant.
+
+Try the Quick option with one protected app. Open it twice, verify a single recording or shortcut run, and check **Allowed** again after expiry for the next available time. Without an expiry alarm, the next app opening checks the deadline.
 
 <details>
-<summary>Optional: deduct points for a penalty unlock</summary>
+<summary>Original unlock menu and optional penalty logger</summary>
 
-Create a **Done / not done** metric such as `screen_time_lock_off` with **Add** and a negative point value (we recommend `-2`). Create **Log Screen Time Lock Off** with **Text** containing `[["screen_time_lock_off",1]]` and **Run Shortcut → OpenHabits** with that text as input. Use your own metric ID. Choose the cost yourself in the metric’s Points Properties, and set Maximum Streak Multiplier to `1` for a fixed deduction. Locked calls this named logger on a penalty grant; without it, no points are deducted. Runtime notifications omit the cost so they do not misrepresent your configuration.
+Before customization, **Allowed** offers a 60-second wait for up to 19 minutes and a 30-second penalty wait for up to 9 minutes. Complete the original attempt within five minutes. Clock rounding can shorten either session by almost a minute.
+
+To deduct points on the original penalty grant, create a **Done / not done** metric such as `screen_time_lock_off` with **Add** and a negative point value such as `-2`. Set Maximum Streak Multiplier to `1` for a fixed deduction. Create **Log Screen Time Lock Off** with **Text** containing `[["screen_time_lock_off",1]]` and **Run Shortcut → OpenHabits** with that text as input. Use your own metric ID. Without that helper, original penalty grants deduct no points. Custom options use their own **On unlock** choice.
 
 </details>
 

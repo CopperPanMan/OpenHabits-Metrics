@@ -54,6 +54,7 @@ function openHabitsValidateConfig_(config) {
     try { openHabitsLoggerSnapshot_(config); }
     catch (error) { errors.push(error.message); }
   }
+  openHabitsTemporaryUnlockIssues_(config).forEach(function (issue) { errors.push(issue.message); });
   var blockIds = {};
   var blocks = ((config.lockouts || {}).blocks) || [];
   if (!Array.isArray(blocks)) {
@@ -480,4 +481,66 @@ function openHabitsLoggerSnapshot_(config) {
     return result;
   });
   return { version: 1, completedLast: menu.completedLast === true, items: items, metrics: metrics };
+}
+
+// Shared contract with the Config Editor and the bound Sheet. Keep both
+// validators in sync so a pasted configuration receives the same checks.
+function openHabitsTemporaryUnlockIssues_(config) {
+  const policy = (config.lockouts || {}).temporaryUnlocks;
+  if (policy === undefined) return [];
+  if (!policy || policy.version !== 1 || !Array.isArray(policy.items)) {
+    return [{message:'Temporary Unlocks requires version 1 and an ordered list of options.'}];
+  }
+  const ids = new Set(), names = new Set(), errors = [];
+  const metrics = Array.isArray(config.metricSettings) ? config.metricSettings : [];
+  policy.items.forEach((item,index) => {
+    const fail = (field, message) => errors.push({index, field, message:'Unlock option ' + (index+1) + ' · ' + message});
+    if (!item || typeof item !== 'object') return fail('Option name','Invalid option.');
+    if (typeof item.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(item.id) || ids.has(item.id)) {
+      fail('Option name','Each option needs a unique ID.');
+    }
+    ids.add(item.id);
+    const name = typeof item.name === 'string' ? item.name.trim().toLowerCase() : '';
+    if (!name || /[\r\n]/.test(name) || names.has(name)) fail('Option name','Choose a unique name on one line.');
+    names.add(name);
+    if (typeof item.enabled !== 'boolean') fail('Enabled','Choose whether this option is enabled.');
+    if (!Number.isSafeInteger(item.waitSeconds) || item.waitSeconds < 0 || item.waitSeconds > 86400) {
+      fail('Wait (seconds)','Use a whole number of seconds from 0 to 86400.');
+    }
+    if (!Number.isSafeInteger(item.accessMinutes) || item.accessMinutes < 2 || item.accessMinutes > 1440) {
+      fail('Access up to (minutes)','Use 2 to 1440 whole minutes for the expiry alarm.');
+    }
+    if (!Number.isSafeInteger(item.cooldownMinutes) || item.cooldownMinutes < 0 ||
+        !Number.isSafeInteger(item.cooldownMinutes * 60000) || item.cooldownMinutes * 60000 > 8e15) {
+      fail('Cooldown (minutes)','Use a nonnegative whole number of minutes.');
+    }
+    const hook = item.onUnlock;
+    if (hook === undefined) return;
+    if (hook && hook.action === 'shortcut') {
+      const name = typeof hook.shortcut === 'string' ? hook.shortcut.trim() : '';
+      if (!name || /^(allowed|locked|openhabits|openhabits test)$/i.test(name)) {
+        fail('Shortcut name','Choose a separate installed shortcut. Avoid a loop back to OpenHabits.');
+      }
+    } else if (hook && hook.action === 'log') {
+      const metric = metrics.find(m => m && m.metricID === hook.metricID);
+      if (!metric) return fail('Metric','Select a configured metric.');
+      const v = hook.value;
+      switch (metric.dataType) {
+        case 'number':
+          if (!Number.isFinite(v)) fail('Value','Enter a numeric value.');
+          break;
+        case 'duration':
+          if (typeof v !== 'string' || !/^-?\d{2}:[0-5]\d:[0-5]\d$/.test(v)) fail('Value','Use HH:MM:SS for the duration.');
+          break;
+        case 'text':
+          if (typeof v !== 'string' || !v.trim() || /^\s*=/.test(v)) fail('Value','Enter text without a leading formula.');
+          break;
+        case 'timestamp':
+          if (v !== undefined) fail('Metric','A timestamp records the grant time automatically. Reselect this metric.');
+          break;
+        default: fail('Metric','Unsupported metric type.');
+      }
+    } else fail('On unlock','Choose a valid action.');
+  });
+  return errors;
 }

@@ -56,9 +56,13 @@ def fields(items):
         for k, v in items.items()]}}
 
 
-def workflow(test=False, timer_id=None):
+def workflow(test=False, timer_id=None, allowed=False):
     name = "OpenHabits Test" if test else "OpenHabits"
     workflow_name = name if timer_id is None else "Toggle Timer Template" + (" Test" if test else "")
+    if allowed:
+        if test or timer_id is not None:
+            raise ValueError("Build Allowed separately for the installed OpenHabits Runtime")
+        workflow_name = "Allowed"
     actions = []
     groups = []
 
@@ -127,6 +131,41 @@ def workflow(test=False, timer_id=None):
                     WFWorkflowOutputContentItemClasses=["WFDictionaryContentItem"],
                     WFWorkflowIcon=dict(WFWorkflowIconGlyphNumber=59649, WFWorkflowIconStartColor=463140863))
 
+
+    if allowed:
+        # Preserve the nonempty-input route called by Locked. Any personal
+        # blocking-app action stays device-specific and is marked in place.
+        raw = add("gettext", "InputText", WFTextActionText=inline({"Type": "ExtensionInput"}, "String"))
+        when(raw, 5, "")
+        add("comment", WFCommentActionText="Optional: stop your personal blocking session here.")
+        add("notification", WFNotificationActionBody=inline(raw, "String"), WFNotificationActionSound=False)
+        timer_name = add("gettext", "TimerName", WFTextActionText="Start Screen Time Timer")
+        names = add("getmyworkflows", "InstalledShortcuts")
+        names["Aggrandizements"] = [dict(PropertyName="Name", Type="WFPropertyVariableAggrandizement")]
+        when(names, 99, inline(timer_name, "String"))
+        add("runworkflow", WFWorkflowName=attachment(timer_name),
+            WFWorkflow=attachment(timer_name), WFShowWorkflow=False)
+        end()
+        add("exit")
+        end()
+        query = add("dictionary", "MenuRequest", WFItems=fields(dict(op="unlock_menu")))
+        menu = run("Menu", query)
+        notice = value("notification", menu, "Unavailable")
+        when(notice, 5, "")
+        add("notification", WFNotificationActionBody=inline(notice, "String"), WFNotificationActionSound=False)
+        add("exit")
+        end()
+        prompt = value("prompt", menu, "Prompt")
+        options = value("choices", menu, "Choices")
+        choice = add("choosefromlist", "Choice", WFInput=attachment(options),
+                     WFChooseFromListActionPrompt=inline(prompt, "String"), WFChooseFromListActionSelectMultiple=False)
+        when(choice, 5, "")
+        begin = add("dictionary", "UnlockRequest", WFItems=fields(dict(op="begin_unlock", choice=choice)))
+        result = run("Unlock", begin)
+        notice = value("notification", result, "Notice")
+        add("notification", WFNotificationActionBody=inline(notice, "String"), WFNotificationActionSound=False)
+        end()
+        return finish()
 
     if timer_id is not None:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", timer_id):
@@ -232,7 +271,8 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path, help="Unsigned source .shortcut file")
     parser.add_argument("--test", action="store_true", help="Use a separate test launcher and scripts")
     parser.add_argument("--timer-id", help="Build the optional Toggle Timer Template for this menu item ID")
+    parser.add_argument("--allowed", action="store_true", help="Build the optional Allowed shortcut")
     args = parser.parse_args()
-    result = workflow(args.test, args.timer_id)
+    result = workflow(args.test, args.timer_id, args.allowed)
     args.output.write_bytes(plistlib.dumps(result, fmt=plistlib.FMT_BINARY))
     print(f'Built {len(result["WFWorkflowActions"])} action records in {args.output}')
