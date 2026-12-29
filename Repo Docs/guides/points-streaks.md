@@ -14,7 +14,7 @@ In a metric's **Points Properties**, turn on **Enable Points** and enter its val
 
 For example, water at `1` point per unit earns `2` points for two glasses. Time Working at `0.1` points per minute earns `3` points for 30 minutes. Last Drank earns one daily completion point; updating that timestamp again does not add another point. These are the starter values, before any multiplier.
 
-The daily total receives each point change; the cumulative total carries the running total across days. An additive metric scores the new increment. Overwriting a metric adjusts totals by the difference from its previously recorded points. Keeping the first value does not award points again for repeated taps. Editing a cell directly in Sheets does not rerun scoring.
+The daily total receives each point change; the cumulative total carries the running total across days. An additive metric scores the new increment. Overwriting a metric adjusts totals by the difference from its previously recorded points. Keeping the first value does not award points again for repeated taps. Editing a cell directly in Sheets does not rerun scoring. To fix a missed or incorrect entry and recalculate its effects, [preview a correction](corrections.md).
 
 For a penalty, use a number metric with **Add** and a negative point value. For example, `penalty_unlock` at `-2` points, logged with value `1`, deducts two points on every recording when **Maximum Streak Multiplier** is `1`. Keep it at `1` for a fixed penalty.
 

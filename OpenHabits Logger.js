@@ -196,6 +196,36 @@ function readModel(env) {
     env.store.read(TIMER_FILE) || {}, env.now(), env.store.read(OLD_MENU_TIMERS) || {});
 }
 
+function correctionOptions(model) {
+  function describe(field) {
+    const m = model.metrics.get(field.metricID);
+    return {id:m.metricID, name:field.prompt || m.displayName || m.metricID, type:m.dataType,
+      add:m.recordType === 'add', value:field.value ?? (m.inputMode === 'completion' ? 1 : undefined)};
+  }
+  const groups = model.items.filter(row => row.item.action !== 'shortcut').map(({item,name}) => ({
+    group:'Menu items', name:name + (item.hidden ? ' (hidden)' : ''),
+    fields:(item.action === 'timer' ? [{metricID:item.metricID}] : item.fields).map(describe)
+  }));
+  return groups.concat([...model.metrics.values()].map(m => ({
+    group:'All metrics',name:(m.displayName || m.metricID) + ' · ' + m.metricID, fields:[describe(m)]
+  })));
+}
+
+async function correctRecording(env, request) {
+  async function call(action, token) {
+    const result = await env.run(LAUNCHER, JSON.stringify({action,request,token}));
+    const reply = typeof result === 'string' ? JSON.parse(result) : result;
+    check(reply?.ok === true, reply?.errors?.join(' ') || 'No confirmation. Check the Sheet before retrying.');
+    return reply;
+  }
+  const {preview,token} = await call('correction_preview');
+  check(preview?.changes?.length && token, 'Preview unavailable. Check the Apps Script deployment.');
+  if (!await env.review(preview)) return null;
+  const reply = await call('correction_apply',token);
+  check(reply.applied === true, 'Check the Sheet before retrying.');
+  return RECORDED;
+}
+
 async function dispatch(raw, env) {
   let command = parseInput(raw);
   if (!command && !env.store.configured()) command = {action: 'settings'};
@@ -234,8 +264,22 @@ async function dispatch(raw, env) {
   let row = direct, answers;
   if (!command || direct.prompts.length) {
     const visible = direct ? model : {...model, items:model.items.filter(row => !row.item.hidden)};
+    if (!direct && model.ready && !model.preview && model.metrics.size) {
+      const clock = env.store.read('lockoutCache.json')?.correctionClock;
+      if (clock) try {
+        const stamp = new Date(+env.now() - clock.extension * 3600000);
+        const parts = new Intl.DateTimeFormat('en-US',{timeZone:clock.timezone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(stamp);
+        const partsByName = Object.fromEntries(parts.map(p => [p.type,p.value]));
+        visible.clock = {...clock,today:[partsByName.year,partsByName.month,partsByName.day].join('-')};
+        visible.history = correctionOptions(model);
+      } catch (_) {
+        // An invalid zone must not prevent ordinary logging or sync.
+        visible.history = [];
+      }
+    }
     const result = await env.choose(visible, direct);
     if (!result) return null;
+    if (!direct && visible.history && result.action === 'correction') return correctRecording(env,result.request);
     if (!direct && ['settings', 'sync'].includes(result.action)) return dispatch({action: result.action}, env);
     row = direct || visible.items.find(r => r.item.id === result.id);
     check(row && row.item.id === result.id, 'Invalid menu selection.');
@@ -291,6 +335,7 @@ function showPage(model) {
     if (submitted) return;
     submitted = true;
     root.replaceChildren();
+    if (value?.action === 'correction') root.append(el('p','Preparing your preview…'));
     completion(JSON.stringify(value));
   };
   const back = () => model.direct ? send(null) : menu();
@@ -335,6 +380,104 @@ function showPage(model) {
       button('Submit pending time', () => send({id: row.id, review: 'submit', seconds}), 'primary'),
       ...(row.previousLabel ? [button('I verified ' + row.previousLabel + ' was recorded', () => send({id: row.id, review: 'confirmed', seconds}), 'row')] : []), cancel());
   }
+  function correctionForm() {
+    const clock = model.clock;
+    const f = el('form');
+    const field = (container, title, element) => {
+      const label = el('label', title);
+      label.append(element);
+      container.append(label);
+      return element;
+    };
+    const option = (select, title, value) => {
+      const item = el('option', title);
+      item.value = value;
+      select.append(item);
+    };
+    const date = field(f, 'Tracking day · ' + clock.timezone, el('input'));
+    date.type = 'date';
+    date.required = true;
+    date.max = date.value = clock.today;
+    const choices = el('div', '', 'quick');
+    const chooseDay = key => { date.value = key; };
+    const yesterday = new Date(Date.parse(clock.today + 'T00:00:00Z') - 86400000).toISOString().slice(0,10);
+    choices.append(button('Earlier today', () => chooseDay(clock.today), 'link'),
+      button('Yesterday', () => chooseDay(yesterday), 'link'), button('Other date', () => {
+        if (date.showPicker) date.showPicker(); else date.focus();
+      }, 'link'));
+    f.append(choices);
+    const pick = field(f, 'Menu item or metric', el('select'));
+    const items = model.history;
+    for (const group of ['Menu items','All metrics']) {
+      const list = el('optgroup');
+      list.label = group;
+      items.forEach((item,i) => { if (item.group === group) option(list,item.name,String(i)); });
+      if (list.children.length) pick.append(list);
+    }
+    const op = field(f, 'Change', el('select'));
+    option(op,'Log using recording rules','log');
+    option(op,'Correct daily values','correct');
+    option(op,'Remove daily values','remove');
+    const fields = el('div');
+    let values, time;
+    function render() {
+      fields.replaceChildren();
+      const item = items[Number(pick.value)];
+      values = [];
+      time = null;
+      if (op.value === 'remove') {
+        fields.append(el('p','Clears the entire daily value for ' + item.fields.map(m => m.name).join(', ') + '.'));
+        return;
+      }
+      if (item.fields.some(m => m.type === 'timestamp')) {
+        time = field(fields,'Actual completion time',el('input'));
+        time.type = 'time';
+        time.required = true;
+        if (clock.extension) fields.append(el('p','Times before the ' + clock.extension + 'h cutoff fall on the following calendar morning.'));
+      }
+      for (const m of item.fields) {
+        if (m.type === 'timestamp') continue;
+        const hint = op.value === 'log' && m.add ? ' · add' : '';
+        const input = field(fields,m.name + hint,el(m.type === 'text' ? 'textarea' : 'input'));
+        input.required = true;
+        if (m.type === 'duration') input.placeholder = 'HH:MM:SS';
+        if (m.type === 'number') input.inputMode = 'decimal';
+        if (op.value === 'log' && m.value !== undefined) input.value = m.value;
+        values.push(input);
+      }
+    }
+    pick.onchange = op.onchange = render;
+    render();
+    const preview = el('button','Preview changes','primary');
+    preview.type = 'submit';
+    f.append(fields,preview,cancel());
+    f.onsubmit = event => {
+      event.preventDefault();
+      let index = 0;
+      const entries = items[Number(pick.value)].fields.map(m =>
+        op.value === 'remove' || m.type === 'timestamp' ? [m.id] : [m.id,values[index++].value]);
+      send({action:'correction',request:{day:date.value,operation:op.value,time:time?.value,entries}});
+    };
+    root.replaceChildren(el('h1','Log retroactively'),f);
+    window.scrollTo(0,0);
+  }
+  function confirmCorrection(p) {
+    const delta = n => (n > 0 ? '+' : '') + Number(n.toFixed(4));
+    const display = v => v === '' ? 'empty' : String(v);
+    root.replaceChildren(el('h1','Review correction'),
+      el('p',p.day + ' · ' + p.timezone + (p.inserted ? ' · Insert missing day' : '')),
+      el('p','Using current settings to recalculate ' + p.trackingDays + ' tracking columns through ' + p.through + '.'));
+    for (const change of p.changes) {
+      root.append(el('strong',change.name),el('p',display(change.previous) + ' → ' + display(change.value)));
+      if (change.streakAfter != null) root.append(el('p','Latest streak  ' + display(change.streakBefore) + ' → ' + change.streakAfter));
+    }
+    root.append(el('p','Selected day  ' + delta(p.targetPointsDelta) + ' points'),
+      el('p','Later days  ' + delta(p.pointsDelta-p.targetPointsDelta) + ' points'),
+      el('strong','Total adjustment  ' + delta(p.pointsDelta) + ' points'));
+    for (const warning of p.warnings) root.append(el('p',warning));
+    root.append(button('Confirm correction', () => send(true),'primary'),button('Cancel',() => send(false),'link'));
+    window.scrollTo(0,0);
+  }
   function menu() {
     root.replaceChildren(el('div', new Date().toLocaleDateString(undefined, {weekday: 'long', month: 'short', day: 'numeric'}), 'date'), el('h1', 'OpenHabits'));
     if (model.preview) root.append(el('p', 'Preview menu · Logs go to your live Sheet.'));
@@ -363,10 +506,13 @@ function showPage(model) {
       if (row.complete) b.classList.add('complete');
       list.append(b);
     }
-    root.append(list, button('Sync OpenHabits', () => send({action: 'sync'}), 'link'),
+    root.append(list);
+    if (model.history?.length) root.append(button('Log Retroactively',correctionForm,'link'));
+    root.append(button('Sync OpenHabits', () => send({action: 'sync'}), 'link'),
       button('Settings', () => send({action: 'settings'}), 'link'));
   }
-  if (model.direct) form(model.items[0]);
+  if (model.review) confirmCorrection(model.review);
+  else if (model.direct) form(model.items[0]);
   else menu();
 }
 
@@ -390,6 +536,9 @@ form input,textarea,.primary{border-radius:12px;margin-top:7px}form label{displa
 form input,textarea{font-weight:400;font-size:18px;border:1px solid var(--line)}textarea{min-height:100px;resize:vertical}
 .primary{background:var(--accent);color:var(--paper);font-weight:650;margin-bottom:6px}
 .link{background:none;color:var(--accent);font-weight:550}
+.quick{display:flex;gap:4px}.quick button{font-size:14px;padding:0 4px}
+form select{display:block;max-width:100%;width:100%;padding:12px 8px;margin:6px 0;border-radius:10px;border:1px solid var(--line);font:inherit;background:var(--paper);color:var(--fg)}
+main{overflow-wrap:anywhere}input[type=date],input[type=time]{min-width:0;max-width:100%}
 </style></head><body><main id="app"></main></body></html>`;
 
 function storage() {
@@ -439,7 +588,7 @@ function finishSheet() {
 }
 
 async function launch(raw, tap) {
-  let closed, dismissed = false;
+  let closed, view, dismissed = false;
   const env = {
     now: () => new Date(), run: runShortcut, tap,
     async choose(model, direct) {
@@ -449,12 +598,18 @@ async function launch(raw, tap) {
         previousLabel: row.unconfirmed ? duration(row.unconfirmed) : null
       }));
       const data = JSON.stringify({...model, metrics: undefined, items, direct: !!direct, tap});
-      const view = new WebView();
+      view = new WebView();
       await view.loadHTML(pageHTML);
       const chosen = view.evaluateJavaScript('(' + showPage.toString() + ')(' + data + ')', true);
       closed = view.present(false).then(() => { dismissed = true; return null; });
       const result = await Promise.race([chosen, closed]);
       return result ? JSON.parse(result) : null;
+    },
+    async review(review) {
+      if (dismissed) return false;
+      const data = JSON.stringify({review});
+      const chosen = view.evaluateJavaScript('(' + showPage.toString() + ')(' + data + ')', true);
+      return await Promise.race([chosen, closed]) === 'true';
     }
   };
   let message, failed = false;

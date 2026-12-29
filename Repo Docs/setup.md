@@ -27,8 +27,8 @@ The starter's tracking day begins at **5 a.m.**: a recording at 1 a.m. belongs t
 <summary>Install the Sheet manually (alternative)</summary>
 
 1. Create a Google Sheet. Open **Extensions → Apps Script**.
-2. Create script files and paste [Main.gs](../Main.gs), [Config.gs](../Config.gs), [Lockouts.gs](../Lockouts.gs), and [SetupV2.gs](../SetupV2.gs).
-3. Create HTML files named **SetupV2Launcher** and **SetupV2Styles**, using [SetupV2Launcher.html](../SetupV2Launcher.html) and [SetupV2Styles.html](../SetupV2Styles.html). Apps Script adds the `.html` extension.
+2. Create script files and paste [Main.gs](../Main.gs), [Config.gs](../Config.gs), [Lockouts.gs](../Lockouts.gs), [SetupV2.gs](../SetupV2.gs), and [RecordingCorrections.gs](../RecordingCorrections.gs).
+3. Create HTML files named **SetupV2Launcher**, **SetupV2Styles** and **CorrectRecording**, using [SetupV2Launcher.html](../SetupV2Launcher.html), [SetupV2Styles.html](../SetupV2Styles.html), and [CorrectRecording.html](../CorrectRecording.html). Apps Script adds the `.html` extension.
 4. In **Project Settings**, enable **Show “appsscript.json” manifest file in editor**. Return to **Editor**, open **appsscript.json**, and replace its contents with [appsscript.json](../appsscript.json). This explicitly sets the permissions, including read-only Calendar access. Set the script timezone to match your Sheet.
 5. Save, run **openHabitsShowLauncher** once, follow [Authorize your copy](#authorize-your-copy), and reload the Sheet.
 6. In the OpenHabits panel, choose [starter-config.json](../Examples/starter-config.json) under **Or choose a configuration backup**, then **Save and Apply**.
@@ -94,6 +94,8 @@ For app protection, also install [Locked](https://www.icloud.com/shortcuts/8e698
 ### Record two metrics together
 
 Choose **Log a glass of water**. Check today's cells in your Sheet. **Glasses of Water** should be `1` and **Last Drank** should contain the current time. Try it again to add another glass. The same [direct input](guides/build-your-own-shortcuts.md) is `[["glass_of_water",1],["last_drank"]]`.
+
+Missed a recording? [Log retroactively or correct a value in the Sheet](guides/corrections.md).
 
 ### Time a session
 

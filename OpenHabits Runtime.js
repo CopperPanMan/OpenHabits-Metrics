@@ -920,6 +920,14 @@ function beginRequest(raw, s, now) {
   if (cmd && !Array.isArray(cmd) && "vibrate" in cmd && typeof cmd.vibrate !== "boolean") {
     throw new Error("Vibrate must be a boolean.");
   }
+  if (cmd?.action === "correction_preview" || cmd?.action === "correction_apply") {
+    const {url,secret} = connection(s);
+    const commit = cmd.action === "correction_apply";
+    if (!cmd.request || (commit && !cmd.token)) return problem("Preview the correction first.");
+    return {...done({}),route:"record",url,
+      recordBody:JSON.stringify({key:cmd.action, secret, data:{request:cmd.request,token:cmd.token}}),
+      context:JSON.stringify({correction:cmd.action,url})};
+  }
   if (cmd?.action === "timer_review") {
     if (Object.keys(cmd).length !== 5 || typeof cmd.id !== "string" || typeof cmd.ticket !== "string") {
       throw new Error("Invalid review.");
@@ -974,7 +982,23 @@ function feedback(reply) {
 }
 
 function finishRecording(s, now, req) {
-  const {entries, url, timer} = object(req.context, "Recording context");
+  const {entries, url, timer, correction} = object(req.context, "Recording context");
+  if (correction) {
+    // A correction is never a live completion or an instruction to run hooks.
+    const reply = object(req.response, "Correction response");
+    if (reply.ok !== true || correction === "correction_preview") return done(reply);
+    if (reply.applied !== true) return problem("Check the Sheet before retrying the correction.");
+    const state = done(reply, "Saved correction for " + reply.day + ".");
+    try {
+      const active = connection(s);
+      if (active.url !== url) throw new Error("Connection changed");
+      return snapshotPlan(state, {...active, clientNow:new Date(+now + offsetMinutes(offset(now)) * 60000)
+        .toUTCString().replace("GMT",offset(now))});
+    } catch (_) {
+      state.notification += " Sync OpenHabits to refresh your menu.";
+      return state;
+    }
+  }
   let reply;
   try {
     reply = object(req.response, "Recording response");
