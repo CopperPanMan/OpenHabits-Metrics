@@ -1375,7 +1375,7 @@
     const lockGrid = document.createElement('div');
     lockGrid.className = 'grid';
     field(lockGrid, 'Bar Length', makeInput({ type: 'number', min: 1, value: state.lockouts.globals.barLength, onChange: v => state.lockouts.globals.barLength = v }), 'Character length used for on-block screentime bar token.');
-    field(lockGrid, 'Preset Calendar Name', makeInput({ value: state.lockouts.globals.presetCalendarName, onChange: v => state.lockouts.globals.presetCalendarName = v }), 'Keep App Lockout Settings for the standard setup. Runtime and Chrome read this custom name, but Locked’s native unlock-expiry event action still writes to App Lockout Settings. Keep that default calendar for expiry events, or also edit the calendar in Locked’s event-creation action when replacing it.');
+    field(lockGrid, 'Lockout Calendar Name', makeInput({ value: state.lockouts.globals.presetCalendarName, onChange: v => state.lockouts.globals.presetCalendarName = v }), 'Choose a uniquely named, writable calendar in Apple Calendar. OpenHabits reads all-day presets here and saves temporary unlock expiry events here when Calendar Alarm Engine is installed. For Chrome, use a Google calendar your Sheet can read. Save and sync after renaming.');
     field(lockGrid, 'Default Block Timezone Mode', makeSelect(['fixed', 'floating'], state.lockouts.globals.defaultBlockTimezoneMode, v => state.lockouts.globals.defaultBlockTimezoneMode = v), HELP.defaultBlockTimezoneMode);
     field(lockGrid, 'Cache Timezone Mode', makeSelect(['script', 'client'], state.lockouts.globals.cacheTimezoneMode, v => state.lockouts.globals.cacheTimezoneMode = v), HELP.cacheTimezoneMode);
     lockouts.appendChild(lockGrid);
@@ -2014,7 +2014,7 @@
 
   function presetCalendarInstructions() {
     const calendarName = state.lockouts.globals.presetCalendarName || 'App Lockout Settings';
-    return `Create a calendar named "${calendarName}" (the default is "App Lockout Settings"). Add presets here, such as workday or weekend, and assign them to your blocks. On that calendar, create one all-day event per day with a title that exactly matches a preset name. That day's event activates the blocks assigned to its preset.`;
+    return `Create one writable calendar named "${calendarName}" in Apple Calendar. Change its name under Advanced Block Settings → Lockout Calendar Name. Add presets here, such as workday or weekend, and assign them to your blocks. On that calendar, create one all-day event per day with a title that exactly matches a preset name. That day's event activates the blocks assigned to its preset.`;
   }
 
   function renderBlocks() {
@@ -2033,7 +2033,7 @@
     calendarGuide.id = 'presetCalendarGuide';
     learnMore.appendChild(calendarGuide);
     learnMore.appendChild(fieldHint('On iOS, a day with no preset has no blocks. If an expected preset is deleted, its rules remain for two minutes from the first detected absence; a later app opening confirms it is still missing and clears it. This discourages impulsive deletions. Switching to another preset takes effect immediately. Use Allowed for a temporary unlock.'));
-    learnMore.appendChild(fieldHint('For Chrome syncing, use a calendar in Google Calendar or shared with the Google account running your Sheet’s Apps Script, and also add it to Apple Calendar. Use the same calendar name in Preset Calendar Name under Blocks → Advanced Block Settings. Chrome currently applies all blocks when no preset is found; the iOS two-minute deletion delay does not apply to Chrome.'));
+    learnMore.appendChild(fieldHint('For Chrome syncing, use a calendar in Google Calendar or shared with the Google account running your Sheet’s Apps Script, and also add it to Apple Calendar. Use the same calendar name in Lockout Calendar Name under Blocks → Advanced Block Settings. Chrome currently applies all blocks when no preset is found; the iOS two-minute deletion delay does not apply to Chrome.'));
     const presetList = document.createElement('div');
     presetList.className = 'chip-list';
     state.lockouts.presets.forEach((preset, pi) => {

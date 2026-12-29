@@ -48,9 +48,9 @@ In **Preset Modes**, a short setup instruction stays visible; expand **Learn mor
 
 A **preset** is a label on blocks, not a separate copy of your metrics. For example, assign `workday` to workday rules and `weekend` to weekend rules.
 
-On iOS, create an all-day event in **App Lockout Settings** titled exactly `workday` or `weekend`. Locked and OpenHabits Runtime use that title as the day’s preset. Set **Preset Calendar Name** to match the calendar if you use another name. Use one matching all-day event per day.
+On iOS, create an all-day event in **App Lockout Settings** titled exactly `workday` or `weekend`. Runtime uses that title as the day’s preset. Set **Lockout Calendar Name** to match the calendar if you use another name. Use one matching all-day event per day.
 
-For Chrome, set **Blocks → Advanced Block Settings → Preset Calendar Name** to a Google Calendar the Apps Script account can read. Create today's all-day event with the preset title there. If you want both devices to use it, make that Google Calendar available in Apple Calendar and use that same name in **Preset Calendar Name**; Runtime reads the configured preset calendar automatically. Locked’s native calendar-event action still creates temporary-unlock expiry events in **App Lockout Settings**. Keep that default calendar for expiry events, or edit that action’s calendar too if replacing it. Changing Preset Calendar Name alone does not move expiry events. The Chrome options page has no separate preset selector.
+For Chrome, set **Blocks → Advanced Block Settings → Lockout Calendar Name** to a Google Calendar the Apps Script account can read. Make the same calendar available in Apple Calendar under a unique name and allow writes for temporary-unlock expiry events. The Chrome options page has no separate preset selector. The stored configuration key is still `presetCalendarName`.
 
 With a selected preset, only its assigned blocks are eligible. In the editor, use **Assign Presets to this Block**. Blocks with no assignment are excluded while a preset is active.
 

@@ -2,7 +2,7 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: blue; icon-glyph: code;
 
-const RUNTIME_VERSION = "2.1.2";
+const RUNTIME_VERSION = "2.2.0";
 
 // Clock alarms are scheduled to whole minutes. Advance both the calendar
 // event end and local access expiry so an alarm cannot precede local expiry.
@@ -714,13 +714,16 @@ function presetCalendarName(cache) {
   return String((cache.config.globals || {}).presetCalendarName || DEFAULT_PRESET_CALENDAR);
 }
 
-async function readPresetEvents(name, start, end) {
-  const accessError = () => new Error('Warning: Scriptable could not read your calendars. Check calendar access for Scriptable in Settings, then try again.');
+function calendarAccessError() {
+  return new Error("Scriptable could not read your calendars. Check calendar access for Scriptable in Settings, then sync OpenHabits.");
+}
+
+async function lockoutCalendar(name, writable = false) {
   let calendars;
   try {
     calendars = (await Calendar.forEvents()).filter(calendar => calendar.title === name);
   } catch (_) {
-    throw accessError();
+    throw calendarAccessError();
   }
   if (!calendars.length) {
     throw new Error(`Warning: No calendar named '${name}' was found. Create it in Calendar, then add your presets as all-day events, one per day. If it already exists, allow Scriptable access to it in Settings.`);
@@ -728,10 +731,54 @@ async function readPresetEvents(name, start, end) {
   if (calendars.length > 1) {
     throw new Error(`Warning: More than one calendar is named '${name}'. Rename the extra calendars so only one uses this name.`);
   }
+  const calendar = calendars[0];
+  if (writable && calendar.allowsContentModifications !== true) {
+    throw new Error(`Choose a writable calendar in Blocks → Advanced Block Settings. Check access to '${name}' and sync again.`);
+  }
+  return calendar;
+}
+
+async function readPresetEvents(name, start, end) {
+  const calendar = await lockoutCalendar(name);
   try {
-    return await CalendarEvent.between(start, end, calendars);
+    return await CalendarEvent.between(start, end, [calendar]);
   } catch (_) {
-    throw accessError();
+    throw calendarAccessError();
+  }
+}
+
+// Calendar access is optional for the logger. A setup warning must never turn
+// a successful snapshot into a failure or interrupt a background task refresh.
+async function checkLockoutCalendar(plan, s) {
+  try {
+    const cache = validateCache(s.read("lockoutCache.json"));
+    if (cache.config.blocks.length) await lockoutCalendar(presetCalendarName(cache), true);
+  } catch (error) {
+    plan.notification = [plan.notification, "App protection: " + error.message].filter(Boolean).join("\n");
+  }
+  return plan;
+}
+
+async function saveUnlockExpiry(s, now, deadline) {
+  const name = presetCalendarName(validateCache(s.read("lockoutCache.json")));
+  const calendar = await lockoutCalendar(name, true);
+  const event = new CalendarEvent();
+  event.calendar = calendar;
+  event.title = "Apps Unlocked";
+  event.isAllDay = false;
+  event.startDate = now;
+  event.endDate = new Date(deadline);
+  event.notes = JSON.stringify([{
+    alarmName: "Apps Unlocked Ends", status: "ON", reference: "end", offsetMin: 0,
+    silenceAlarm: true, shortcutsOnTrigger: [{
+      name: "Calendar Alarms Actions",
+      input: [JSON.stringify({action:"open", operation:"home_screen"})]
+    }]
+  }]);
+  try {
+    await event.save();
+  } catch (_) {
+    throw new Error(`Couldn't save the exit event in '${name}'. Check Scriptable calendar access.`);
   }
 }
 
@@ -805,10 +852,39 @@ async function managedEvaluatorInput(result, title, s, now, readEvents) {
   return JSON.stringify({ cache, presetOverride: entry.expected });
 }
 
+// Only the portable Locked shortcut uses this operation. Keep the old
+// app_open/evaluator_input contract free of event writes for installed copies.
+async function portableAppOpen(request, s, now, readEvents) {
+  const retry = request.input === "task_block";
+  const result = dispatch(["app_open", retry ? "task_block" : ""], s, now);
+  if (result.route === "evaluate") {
+    const cache = validateCache(result.cacheJSON);
+    if (!cache.config.blocks.length) {
+      return {route:"evaluate", evaluatorInput:JSON.stringify({cache, presetOverride:null})};
+    }
+    if (!retry) await preparePresetRegistry(s, now, cache, readEvents);
+    // Never trust the automation input as a preset or calendar identifier.
+    return {route:"evaluate", evaluatorInput:await managedEvaluatorInput(result, "", s, now, readEvents)};
+  }
+  if (result.route === "allow") result.runEngine = false;
+  if (result.route === "allow" && result.calendarEnd && String(request.expiry) === "1") {
+    // appOpen has already committed the grant. An active session never gets
+    // another calendarEnd, so reopening cannot duplicate the event or hooks.
+    try {
+      await saveUnlockExpiry(s, now, result.calendarEnd);
+      result.runEngine = true;
+    } catch (error) {
+      result.notification += "\nNo automatic exit. " + error.message;
+    }
+  }
+  return result;
+}
+
 // Preserve the synchronous command helpers for existing consumers. The actual
 // Scriptable entry point adds versioned calendar policy to evaluation results.
 async function dispatchManaged(raw, s, now, readEvents = readPresetEvents) {
   if (typeof raw === "string" && raw.trim().startsWith("{")) raw = JSON.parse(raw);
+  if (raw?.op === "app_open_v2") return portableAppOpen(raw, s, now, readEvents);
   if (raw?.op === "unlock_menu") {
     const menu = unlockMenu(s, now);
     // Only a chooser with a local exit branch may display Dismiss.
@@ -819,7 +895,16 @@ async function dispatchManaged(raw, s, now, readEvents = readPresetEvents) {
     return menu;
   }
   if (raw?.op === "begin_unlock") return requestUnlock(s, now, raw.choice);
-  if (raw && typeof raw === "object" && !Array.isArray(raw) && raw.op) return openHabitsRequest(raw, s, now);
+  if (raw && typeof raw === "object" && !Array.isArray(raw) && raw.op) {
+    const plan = openHabitsRequest(raw, s, now);
+    if (plan.route === "sync" && !plan.needsSnapshot && plan.result.cacheOK === 1) {
+      const manual = raw.op === "snapshot_response"
+        ? !object(raw.context, "Sync context").background
+        : raw.op === "begin" && String(raw.input).trim() !== "fetch_new_cache";
+      if (manual) return checkLockoutCalendar(plan, s);
+    }
+    return plan;
+  }
   const list = Array.isArray(raw) ? raw : [raw];
   const command = typeof list[0] === "string" ? list[0].trim() : "";
   if (command === "evaluator_input") {

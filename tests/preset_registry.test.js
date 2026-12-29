@@ -210,5 +210,5 @@ test('calendar setup errors give distinct missing, duplicate, and access instruc
   await assert.rejects(() => read(async () => [{ title: 'My Modes' }], async () => { throw new Error('events denied'); }), /could not read your calendars/);
   let queried;
   await read(async () => [{ title: 'Other' }, { title: 'My Modes' }], async (start, end, calendars) => { queried = calendars; return []; });
-  assert.deepEqual(queried, [{ title: 'My Modes' }]);
+  assert.deepEqual(Array.from(queried), [{ title: 'My Modes' }]);
 });

@@ -36,4 +36,4 @@ See Calendar Alarms' [Task Looping reference](https://github.com/CopperPanMan/Ca
 
 ## End a temporary app unlock
 
-The **Locked** readout optionally creates an **Apps Unlocked** event and invokes **Calendar Alarm Engine** when installed. Select a real calendar named **App Lockout Settings** in its event action. The expiry action sends you Home, using the returned `calendarEnd` with offset `0`. This is independent of the calendar's optional all-day preset events; see [iOS temporary unlocks](ios-lockouts.md#need-a-temporary-exception).
+With **Calendar Alarm Engine** installed, Runtime saves a timed **Apps Unlocked** event in the configured **Lockout Calendar Name** when access starts. Include that calendar in Calendar Alarms. **Locked** runs the Engine after the save. The event ends at `calendarEnd` and requests a silent Home Screen action at offset zero. If the event cannot be saved, Locked warns you and skips the Engine. The local deadline and cooldown still apply, but the app may stay open until you leave it. See [temporary unlocks](ios-lockouts.md#need-a-temporary-exception).
