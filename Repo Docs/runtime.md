@@ -1,4 +1,4 @@
-# OpenHabits Runtime 2.1.0
+# OpenHabits Runtime 2.1.1
 
 ## Responsibility boundary
 
@@ -152,7 +152,12 @@ by the native Shortcut, and previously created events are not rewritten.
 
 OpenHabits returns a refresh status dictionary for `fetch_new_cache`. Calendar
 Alarms Actions uses numeric `cacheOK` to reject failed refreshes rather than trust
-stale completion. Cache refresh itself does not invoke the Calendar Alarm Engine.
+stale completion. A standalone sync skips Calendar Alarm Engine. After a confirmed log
+or correction for the current tracking day, a snapshot generated within 90
+seconds can authorize task cleanup. The runtime filters to the edited IDs
+with confirmed completion and supplies the effective tracking window.
+A missing clock, stale snapshot or failed refresh leaves the saved edit intact
+and skips cleanup.
 
 ## Timer acknowledgement
 

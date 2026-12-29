@@ -19,6 +19,8 @@ Use this when a habit happened earlier, an entry was wrong or a daily value shou
 
 Select a metric cell under a date in the tracking tab, then choose **OpenHabits → Correct Recording**. The dialog looks up the metric and day. Preview and confirm as on the phone. Choose **Sync OpenHabits** on your devices afterward. Editing a cell directly still bypasses scoring.
 
+For **Earlier today** on iPhone, OpenHabits can also clear a matching task alarm. It checks the edited metrics against a fresh snapshot and forwards only confirmed completions for the current tracking day. Older days, removals, previews and Sheet-only edits leave alarms alone. If refresh fails, the saved edit still counts. Check the Sheet before trying again.
+
 ## How recalculation works
 
 The preview uses **your current configuration**. It recalculates each selected metric's scheduled streak and awards from the chosen date through the last tracking column. It applies only the differences from the stored metric points to daily totals and carries those adjustments into later cumulative totals. Earlier history, other metrics and unrelated adjustments stay in place.

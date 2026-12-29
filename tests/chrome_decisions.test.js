@@ -6,7 +6,8 @@ const source = fs.readFileSync(require.resolve('../Chrome Extension/background.j
 function client(fetch, timers = {}) {
   const listener = { addListener() {} };
   const context = vm.createContext({ fetch, AbortController, setTimeout, clearTimeout, Intl, URL,
-    chrome: { runtime: { onInstalled: listener, onMessage: listener },
+    chrome: { runtime: { onInstalled: listener, onStartup: listener, onMessage: listener },
+      alarms: { onAlarm: listener, create: async () => {} },
       tabs: { onUpdated: listener, onActivated: listener, onRemoved: listener },
       windows: { onFocusChanged: listener }, idle: { onStateChanged: listener } }, ...timers });
   vm.runInContext(source, context);
@@ -117,24 +118,6 @@ test('an outage permits navigation and a recovered server enforces its next deci
   assert.match(decodeURIComponent(redirects[0]), /Finish your tasks/);
 });
 
-test('unlock redirects and returns even while both logging requests are stalled', async () => {
-  const aborts = [], attempts = [];
-  const c = client(async (url, options) => new Promise((resolve, reject) => {
-    attempts.push(JSON.parse(options.body).data);
-    options.signal.addEventListener('abort', () => reject(Error('aborted')));
-  }), { setTimeout: callback => { aborts.push(callback); return aborts.length; }, clearTimeout() {} });
-  const state = { ...cfg, illegalUnlockWait: Date.now() - 31000, illegalUnlockMetricID: 'penalty', notificationsEnabled: false };
-  attachStorage(c, state);
-  const redirects = [];
-  c.chrome.tabs.update = async (id, patch) => redirects.push(patch.url);
-  const result = await c.handleUnlockAttempt('illegal', 'https://youtube.com', { tab: { id: 1 } });
-  assert.equal(result.status, 'unlock_granted');
-  assert.ok(state.unlockedUntil > Date.now());
-  assert.deepEqual(redirects, ['https://youtube.com']);
-  assert.deepEqual(JSON.parse(JSON.stringify(attempts)), [[['illegal_unlock']], [['penalty']]]);
-  aborts.forEach(abort => abort());
-});
-
 test('metric logging times out without retrying an ambiguous recording', async () => {
   let calls = 0, cleared = 0;
   const c = client(async (url, options) => new Promise((resolve, reject) => {
@@ -144,4 +127,120 @@ test('metric logging times out without retrying an ambiguous recording', async (
   await c.sendMetricIfConfigured('desktop_time', cfg, '00:01:00');
   assert.equal(calls, 1);
   assert.equal(cleared, 1);
+});
+
+const quick = { id: 'quick', name: 'Quick', enabled: true, waitSeconds: 0, accessMinutes: 2, cooldownMinutes: 10 };
+const standard = { ...quick, id: 'standard', name: 'Standard', waitSeconds: 120, accessMinutes: 10, cooldownMinutes: 30 };
+function snapshot(items) {
+  return { ok: true, schemaVersion: 'lockouts_cache_v1', config: items === undefined ? {} : { temporaryUnlocks: { version: 1, items } },
+    metricState: { allByID: { points: { found: true } } } };
+}
+function unlockClient(items, record) {
+  let time = Date.parse('2026-11-08T03:00:10Z');
+  const requests = [], redirects = [], alarms = [];
+  const state = { ...cfg, notificationsEnabled: false, illegalUnlockMetricID: 'legacy' };
+  const c = client(async (url, options) => {
+    const body = JSON.parse(options.body);
+    requests.push(body);
+    if (body.key === 'config_snapshot') return response(snapshot(items));
+    return record ? record(options) : response({ ok: true });
+  }, { Date: class extends Date { static now() { return time; } } });
+  attachStorage(c, state);
+  c.chrome.tabs.update = async (id, patch) => redirects.push(patch.url);
+  c.chrome.alarms.create = async (name, data) => alarms.push(data.when);
+  return { c, state, requests, redirects, alarms, advance: ms => time += ms,
+    attempt: (id, target = 'https://youtube.com') => c.handleUnlockAttempt(id, target, { tab: { id: 1 } }) };
+}
+
+test('ordered choices share one authenticated snapshot, skip disabled items and never grant phone-only actions', async () => {
+  const phone = { ...quick, id: 'call', name: 'Call', onUnlock: { action: 'shortcut', shortcut: 'Private name' } };
+  const { c, attempt, requests, state } = unlockClient([standard, phone, { ...quick, enabled: false }]);
+  const [menu] = await Promise.all([c.getUnlockState(), c.getUnlockState()]);
+  assert.deepEqual(Array.from(menu.items, x => x.id), ['standard','call']);
+  assert.equal(menu.items[1].phoneOnly, true);
+  assert.doesNotMatch(JSON.stringify(menu), /Private name|private-secret|metricState/);
+  for (const id of ['call','quick','unknown','constructor']) assert.equal((await attempt(id)).ok, false);
+  assert.equal((await attempt('standard','https://youtube.com.invalid')).ok, false);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].secret, cfg.lockoutsSecret);
+  assert.equal(requests[0].key, 'config_snapshot');
+  assert.equal(state.unlockedUntil, undefined);
+});
+
+test('one click grants up to two minutes once, expiry rechecks the site and cooldown begins at expiry', async () => {
+  const { c, attempt, requests, state, advance, alarms, redirects } = unlockClient([quick, standard]);
+  const results = await Promise.all([attempt('quick'), attempt('quick')]);
+  assert.equal(results.filter(x => x.ok).length, 1);
+  assert.equal(state.unlockedUntil, Date.parse('2026-11-08T03:02:00Z'));
+  assert.deepEqual(alarms, [state.unlockedUntil]);
+  assert.equal(redirects.length, 1);
+  const tab = { id: 1, url: 'https://youtube.com/watch' };
+  await c.handlePotentialSessionTransition(1, tab);
+  assert.equal(requests.length, 1, 'navigating or granting without a hook never records');
+  advance(110000);
+  c.getCurrentActiveTab = async () => tab;
+  let checked;
+  c.handlePotentialSessionTransition = async id => { checked = id; };
+  await c.checkUnlockExpiry();
+  assert.equal(checked, tab.id);
+  assert.equal((await attempt('quick')).ok, false);
+  const menu = await c.getUnlockState();
+  assert.equal(menu.items[0].cooldownSeconds, 600);
+  assert.equal(menu.items[1].cooldownSeconds, 0);
+  advance(600000);
+  assert.equal((await attempt('quick')).status, 'unlock_granted');
+});
+
+test('early claims restart waits, a changed rule invalidates them, and five minutes start after waiting', async () => {
+  const rules = [{ ...standard, waitSeconds: 420 }];
+  const { attempt, advance, c } = unlockClient(rules);
+  assert.equal((await attempt('standard')).status, 'timer_started');
+  advance(300000);
+  assert.equal((await attempt('standard')).status, 'too_early');
+  assert.equal((await c.getUnlockState()).items[0].remainingSeconds, 420);
+  rules[0].accessMinutes = 15;
+  advance(421000);
+  assert.equal((await attempt('standard')).status, 'timer_started');
+  advance(721000);
+  assert.equal((await attempt('standard')).status, 'timer_started');
+  advance(421000);
+  assert.equal((await attempt('standard')).status, 'unlock_granted');
+});
+
+test('only a missing policy gives the old local choices, with no implicit metrics', async () => {
+  const { attempt, advance, c, requests } = unlockClient();
+  assert.equal((await c.getUnlockState()).items.length, 2);
+  assert.equal((await attempt('illegal')).status, 'timer_started');
+  advance(31000);
+  assert.equal((await attempt('illegal')).status, 'unlock_granted');
+  assert.deepEqual(requests.slice(1).map(r => r.data), [[['legacy']]]);
+  for (const items of [[], [{ ...quick, enabled: false }]]) {
+    const d = unlockClient(items);
+    assert.equal((await d.c.getUnlockState()).items.length, 0);
+    assert.equal((await d.attempt('illegal')).ok, false);
+  }
+});
+
+test('failed or malformed snapshots never re-enable local unlocks', async () => {
+  for (const bad of [null, { ok:false }, {...snapshot([]),config:{temporaryUnlocks:null}}, snapshot([quick,quick]),
+    snapshot([{ ...quick, waitSeconds:-1 }]), snapshot([{...quick, onUnlock:{action:'log',metricID:'missing'}}]),
+    snapshot([{...quick, onUnlock:{action:'log',metricID:'points',value:'=1'}}])]) {
+    const { c, attempt, state } = unlockClient([]);
+    c.fetch = async () => response(bad);
+    await assert.rejects(attempt('legitimate'), /Could not load/);
+    assert.equal(state.pendingUnlock, undefined);
+  }
+});
+
+test('an explicit zero is logged exactly once without holding up the redirect or retrying', async () => {
+  let fail;
+  const { attempt, requests, redirects } = unlockClient([{ ...quick, onUnlock: {action:'log',metricID:'points',value:0} }],
+    () => new Promise((resolve, reject) => { fail = reject; }));
+  assert.equal((await attempt('quick')).status, 'unlock_granted');
+  assert.deepEqual(redirects, ['https://youtube.com']);
+  fail(Error('timeout'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].key, 'record_metric_iOS');
+  assert.deepEqual(requests[1].data, [['points',0]]);
 });

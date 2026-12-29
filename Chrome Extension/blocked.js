@@ -1,121 +1,83 @@
 const params = new URLSearchParams(window.location.search);
 const target = params.get('target') || '';
-const message = params.get('message') || 'This site is currently blocked by your lockout settings.';
-
-const targetEl = document.getElementById('target');
-const messageEl = document.getElementById('message');
+document.getElementById('target').textContent = target;
+document.getElementById('message').textContent = params.get('message') || 'This site is currently blocked by your lockout settings.';
+const options = document.getElementById('options');
 const statusEl = document.getElementById('status');
-const legitimateBtn = document.getElementById('legitimateBtn');
-const illegalBtn = document.getElementById('illegalBtn');
+const retry = document.getElementById('retry');
+let busy = false;
+let timer;
 
-const buttonByType = {
-  legitimate: legitimateBtn,
-  illegal: illegalBtn
-};
-
-targetEl.textContent = target;
-messageEl.textContent = message;
-
-function setStatus(lines, hintText) {
-  statusEl.innerHTML = '';
-
-  lines.forEach((line) => {
-    if (!line) {
-      return;
+function render(state) {
+  const items = state.items;
+  if (state.active) {
+    options.replaceChildren();
+    statusEl.textContent = 'Access is already active. Reopen the site to continue.';
+    return;
+  }
+  if (!items.length) {
+    options.replaceChildren();
+    statusEl.textContent = 'No temporary unlocks enabled.';
+    return;
+  }
+  // Preserve keyboard focus while countdowns run.
+  if (items.length !== options.children.length || items.some((item, i) => options.children[i].dataset.id !== item.id)) {
+    options.replaceChildren(...items.map(item => {
+      const button = document.createElement('button');
+      button.dataset.id = item.id;
+      button.className = 'unlock-button';
+      button.addEventListener('click', () => refresh(item.id));
+      return button;
+    }));
+  }
+  items.forEach((item, i) => {
+    const button = options.children[i];
+    const details = [item.name];
+    button.disabled = item.phoneOnly || item.cooldownSeconds > 0;
+    if (item.phoneOnly) details.push('iPhone only (runs a Shortcut)');
+    else if (item.cooldownSeconds) details.push('Available in ' + item.cooldownSeconds + 's');
+    else {
+      if (item.remainingSeconds === 0) details.push('Claim now');
+      else if (item.remainingSeconds) details.push(item.remainingSeconds + 's left');
+      else details.push(item.waitSeconds ? 'Wait ' + item.waitSeconds + 's' : 'Instant');
+      details.push('Up to ' + item.accessMinutes + ' min');
+      if (item.cooldownMinutes) details.push(item.cooldownMinutes + ' min cooldown');
+      if (item.metricID) details.push('Logs ' + item.metricID);
     }
-
-    const row = document.createElement('div');
-    row.textContent = line;
-    statusEl.appendChild(row);
+    button.textContent = details.join(' · ');
   });
+}
 
-  if (hintText) {
-    const hint = document.createElement('div');
-    hint.className = 'status-hint';
-    hint.textContent = hintText;
-    statusEl.appendChild(hint);
+async function refresh(id) {
+  if (busy || (!id && document.hidden)) return;
+  busy = true;
+  clearTimeout(timer);
+  retry.hidden = true;
+  try {
+    let note = '';
+    if (id) {
+      const result = await chrome.runtime.sendMessage({ action: 'attempt_unlock', type: id, targetUrl: target });
+      if (!result?.ok) throw Error(result?.error || 'Unable to unlock.');
+      if (result.status === 'unlock_granted') return;
+      if (result.status === 'too_early') note = 'Early entry restarted the wait. ';
+    }
+    const reply = await chrome.runtime.sendMessage({ action: 'get_unlock_state' });
+    if (!reply?.ok) throw Error(reply?.error || 'Unable to read settings.');
+    const state = reply.unlockState;
+    const waiting = state.items.some(item => item.remainingSeconds !== null);
+    const counting = waiting || state.items.some(item => item.cooldownSeconds);
+    statusEl.textContent = note + (waiting ? 'Select again when ready. Early entry restarts the wait. Claim within 5 minutes.' : '');
+    render(state);
+    if (counting && !state.active) timer = setTimeout(() => refresh(), 1000);
+  } catch (error) {
+    options.replaceChildren();
+    statusEl.textContent = error.message;
+    retry.hidden = false;
+  } finally {
+    busy = false;
   }
 }
 
-function setButtonActive(type, isActive) {
-  const button = buttonByType[type];
-  if (!button) {
-    return;
-  }
-
-  button.classList.toggle('unlock-waiting', Boolean(isActive));
-}
-
-function setButtonLabels(waitSecondsByType) {
-  const illegalWait = waitSecondsByType && Number(waitSecondsByType.illegal) > 0 ? Number(waitSecondsByType.illegal) : 30;
-  const legitimateWait = waitSecondsByType && Number(waitSecondsByType.legitimate) > 0 ? Number(waitSecondsByType.legitimate) : 60;
-
-  illegalBtn.textContent = `Illegal Unlock (${illegalWait}s wait, +10m unlock)`;
-  legitimateBtn.textContent = `Legitimate Unlock (${legitimateWait}s wait, +20m unlock)`;
-}
-
-async function refreshUnlockState() {
-  const response = await chrome.runtime.sendMessage({ action: 'get_unlock_state' });
-  if (!response || !response.ok || !response.unlockState) {
-    return;
-  }
-
-  setButtonLabels(response.unlockState.waitSecondsByType);
-  setButtonActive('illegal', response.unlockState.illegal && response.unlockState.illegal.isActive);
-  setButtonActive('legitimate', response.unlockState.legitimate && response.unlockState.legitimate.isActive);
-}
-
-function renderTimerStarted(response) {
-  const lines = [`Timer started. Come back in ${response.waitSeconds}s and press again.`];
-  if (response.extraMessage) {
-    lines.push(response.extraMessage);
-  }
-  setStatus(lines);
-}
-
-function renderTimerReset(response) {
-  const lines = [`Timer reset to ${response.remainingSeconds}s from ${response.previousRemainingSeconds}s.`];
-  if (response.extraMessage) {
-    lines.push(response.extraMessage);
-  }
-  setStatus(lines, '*Press again after timer completes for unlock.*');
-}
-
-async function attemptUnlock(type) {
-  const response = await chrome.runtime.sendMessage({
-    action: 'attempt_unlock',
-    type,
-    targetUrl: target
-  });
-
-  if (!response || !response.ok) {
-    setStatus([response && response.error ? response.error : 'Unlock flow failed.']);
-    return;
-  }
-
-  if (response.status === 'timer_started') {
-    setButtonActive(type, true);
-    renderTimerStarted(response);
-    return;
-  }
-
-  if (response.status === 'too_early') {
-    setButtonActive(type, true);
-    renderTimerReset(response);
-    return;
-  }
-
-  if (response.status === 'unlock_granted') {
-    setButtonActive(type, false);
-    setStatus(['Unlock granted. Redirecting...']);
-    return;
-  }
-
-  setStatus(['No change.']);
-}
-
-legitimateBtn.addEventListener('click', () => attemptUnlock('legitimate'));
-illegalBtn.addEventListener('click', () => attemptUnlock('illegal'));
-
-refreshUnlockState();
-setInterval(refreshUnlockState, 1000);
+retry.addEventListener('click', () => refresh());
+document.addEventListener('visibilitychange', () => refresh());
+refresh();

@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Lockouts Client",
-  "version": "0.1.0",
-  "description": "Chrome extension client for Lockouts with timed legitimate/illegal unlocks.",
+  "version": "0.2.0",
+  "description": "Protect websites with OpenHabits rules and configurable temporary unlocks.",
   "permissions": [
     "storage",
+    "alarms",
     "tabs",
     "notifications",
     "idle",

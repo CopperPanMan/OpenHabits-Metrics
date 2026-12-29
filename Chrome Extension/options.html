@@ -23,6 +23,10 @@
       <input id="screenTimeDurationMetricID" type="text" placeholder="screen_time" />
 
 
+      <p>Set temporary unlocks in the OpenHabits Config Editor. Waits and cooldowns are local to this Chrome profile.</p>
+      <details>
+      <summary>Local options for setups without Temporary Unlocks</summary>
+      <p>These apply only if no server is configured or the sheet omits Temporary Unlocks.</p>
       <label for="illegalUnlockWaitSeconds">Illegal unlock wait (seconds)</label>
       <input id="illegalUnlockWaitSeconds" type="number" min="1" step="1" placeholder="30" />
 
@@ -31,6 +35,8 @@
 
       <label for="illegalUnlockMetricID">Illegal Unlock metric ID (optional)</label>
       <input id="illegalUnlockMetricID" type="text" placeholder="illegal_unlock_metric" />
+
+      </details>
 
       <label for="metricLogKey">Metric logging key</label>
       <input id="metricLogKey" type="text" placeholder="record_metric_iOS" />

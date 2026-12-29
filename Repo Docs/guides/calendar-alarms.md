@@ -26,9 +26,11 @@ See the [Actions reference](https://github.com/CopperPanMan/Calendar-Alarms-for-
 
 In an alarm's task settings, enter the required metric IDs, a positive **Task Loop Minutes** interval, and a reschedule limit. Enable the first-fire task check if you also want to skip an alarm whose task is already complete. All listed metrics must be complete to stop the loop.
 
-For example, require `last_drank`, repeat every `30` minutes, and set a small reschedule limit while testing. On a day when Last Drank is empty, paste the alarm configuration into a test event's notes and run **Calendar Alarm Engine** to sync. Let it fire, run **Metric(s) Logger Template**, and confirm that the follow-up is removed or stops repeating. If you have already tried the water demo today, use a new timestamp metric and a copy of the logger template instead.
+For example, require `last_drank`, repeat every `30` minutes, and set a small reschedule limit while testing. On a day when Last Drank is empty, paste the alarm configuration into a test event's notes and run **Calendar Alarm Engine** to sync. Let it fire, log the test metric in **OpenHabits**, and confirm that the follow-up is removed or stops repeating. If you have already tried the water demo today, use a new timestamp metric and a copy of the logger template instead.
 
 Current Calendar Alarms Actions refreshes task state for task-loop resets; a separate **Task Alarm Resetter** shortcut is not required. When calling Calendar Alarm Engine after an iOS recording, pass the original recording response as OpenHabits does for confirmed writes. Updating the Sheet manually changes completion state but does not rerun Metrics scoring.
+
+A [correction](corrections.md) submitted through OpenHabits for the current tracking day can clear a matching task. The runtime uses the refreshed completion state and tracking window. A historical correction, removal or manual sync cannot trigger task cleanup.
 
 See Calendar Alarms' [Task Looping reference](https://github.com/CopperPanMan/Calendar-Alarms-for-iOS/blob/main/Feature%20Reference.md#task-looping) for the alarm behavior and [JSON reference](https://github.com/CopperPanMan/Calendar-Alarms-for-iOS/blob/main/JSON%20Alarm%20Reference.md) for raw fields. Test these features once unlocked before relying on locked-phone execution.
 

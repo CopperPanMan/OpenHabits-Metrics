@@ -312,3 +312,43 @@ test('generated workflow routes setup, foreground, sync, logging and hooks witho
   work.onStart='Missing shortcut';
   assert.deepEqual((await run('{"action":"timer","id":"work","command":"start"}')).effects,['notice','notice']);
 });
+
+test('correction cleanup is scoped to the edited, confirmed completions on this tracking day', async()=>{
+  const snap=server().post(null,'config_snapshot');
+  snap.generatedAtISO=snap.lastUpdated=now.toISOString();
+  snap.correctionClock={timezone:'America/New_York',extension:5};
+  snap.virtualDay={enabled:true,dayKey:'2026-10-06',windowStartISO:'2026-10-06T09:00:00Z',
+    windowEndISO:'2026-10-07T09:00:00Z',timezoneOffsetRFC2822:runtime.offset(now)};
+  snap.reminderState={byID:{water:{complete:true,found:true},other:{complete:true,found:true}}};
+  async function apply(operation='log',day='2026-10-06',snapshot=snap) {
+    const d=device();
+    const plan=await d.start({action:'correction_apply',request:{operation,day,entries:[['water',1]]},token:'t'});
+    const refresh=await d.finish('record_response',plan,{ok:true,applied:true,day});
+    assert.equal(refresh.runCalendarCleanup,false);
+    assert.equal(refresh.needsSnapshot,true);
+    const saved=await d.finish('snapshot_response',refresh,snapshot);
+    assert.equal(saved.result.applied,true);
+    return saved;
+  }
+  for(const operation of ['log','correct']) {
+    const today=await apply(operation);
+    assert.equal(today.runCalendarCleanup,true,JSON.stringify(today));
+    assert.deepEqual(today.recordResponse.metricsByID,[{metricID:'water',found:true,complete:true}]);
+    assert.equal(today.recordResponse.completionScope.windowStartISO,snap.virtualDay.windowStartISO);
+  }
+  assert.equal((await apply('log','2026-10-05')).runCalendarCleanup,false);
+  assert.equal((await apply('remove')).runCalendarCleanup,false);
+  for(const patch of [{ok:false},{generatedAtISO:'2026-10-06T11:40:00Z'},{correctionClock:null},
+    {virtualDay:{...snap.virtualDay,dayKey:'2026-10-05'}},{reminderState:{byID:{water:{found:true,complete:false}}}}]){
+    assert.equal((await apply('log',undefined,{...snap,...patch})).runCalendarCleanup,false);
+  }
+});
+
+test('a nonvirtual correction uses the Sheet clock through the fall DST change',()=>{
+  const at=new Date('2026-11-01T20:00:00Z');
+  const report=runtime.correctedCompletions({generatedAtISO:at.toISOString(),correctionClock:{timezone:'America/New_York',extension:5},
+    virtualDay:{enabled:false},reminderState:{byID:{water:{found:true,complete:true}}}},
+    {day:'2026-11-01',ids:['water']},at);
+  assert.equal(report.completionScope.windowStartISO,'2026-11-01T09:00:00.000Z');
+  assert.equal(report.completionScope.windowEndISO,'2026-11-02T10:00:00.000Z');
+});

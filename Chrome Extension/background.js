@@ -1,8 +1,8 @@
 const DEFAULTS = {
   blockedDomains: ['youtube.com', 'instagram.com', 'reddit.com', 'facebook.com'],
   unlockedUntil: 0,
-  illegalUnlockWait: 0,
-  legitimateUnlockWait: 0,
+  pendingUnlock: null,
+  unlockCooldowns: {},
   illegalUnlockWaitSeconds: 30,
   legitimateUnlockWaitSeconds: 60,
   lockoutsServerUrl: '',
@@ -12,21 +12,6 @@ const DEFAULTS = {
   illegalUnlockMetricID: '',
   screenTimeLoggingEnabled: false,
   notificationsEnabled: true
-};
-
-const UNLOCK_WINDOWS = {
-  illegal: {
-    maxWaitMs: 5 * 60 * 1000,
-    grantedMs: 10 * 60 * 1000,
-    metricID: 'illegal_unlock',
-    defaultWaitSeconds: 30
-  },
-  legitimate: {
-    maxWaitMs: 5 * 60 * 1000,
-    grantedMs: 20 * 60 * 1000,
-    metricID: 'legitimate_unlock',
-    defaultWaitSeconds: 60
-  }
 };
 
 const SERVER_DECISION_KEYS = ['app_closer'];
@@ -47,7 +32,8 @@ chrome.runtime.onInstalled.addListener(async () => {
     await chrome.storage.local.set(patch);
   }
 
-  await ensureUnlockedUntilExists();
+  const expiry = await ensureUnlockedUntilExists();
+  if (expiry > Date.now()) await chrome.alarms.create(EXPIRY_ALARM, { when: expiry });
   await ensureScreenTimeStateExists();
 });
 
@@ -122,132 +108,160 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return false;
 });
 
-async function handleUnlockAttempt(type, targetUrl, sender) {
-  if (!UNLOCK_WINDOWS[type]) {
-    return { ok: false, error: 'Unknown unlock type.' };
-  }
+// The sheet owns the rules. Waits, grants and cooldowns belong to this Chrome profile.
+let policyCache;
+let unlockQueue = Promise.resolve();
+const MINUTE = 60000;
+const EXPIRY_ALARM = 'openhabits-unlock-end';
 
-  const cfg = await getConfig();
-  const now = Date.now();
-  const waitKey = type === 'illegal' ? 'illegalUnlockWait' : 'legitimateUnlockWait';
-  const lastWait = Number(cfg[waitKey] || 0);
-  const rules = getUnlockRules(type, cfg);
-  const elapsed = now - lastWait;
-
-  if (!lastWait || elapsed > rules.maxWaitMs) {
-    await chrome.storage.local.set({ [waitKey]: now });
-    notify(type === 'illegal'
-      ? `${rules.waitSeconds}s timer started for illegal unlock.`
-      : `${rules.waitSeconds}s timer started for legitimate unlock.`);
-    return {
-      ok: true,
-      status: 'timer_started',
-      waitSeconds: rules.waitSeconds,
-      extraMessage: getIllegalUnlockReminder(type, cfg)
-    };
-  }
-
-  if (elapsed < rules.minWaitMs) {
-    const previousRemainingSeconds = Math.ceil((rules.minWaitMs - elapsed) / 1000);
-    await chrome.storage.local.set({ [waitKey]: now });
-    return {
-      ok: true,
-      status: 'too_early',
-      remainingSeconds: rules.waitSeconds,
-      previousRemainingSeconds,
-      timerWasReset: true,
-      extraMessage: getIllegalUnlockReminder(type, cfg)
-    };
-  }
-
-  const unlockedUntil = now + rules.grantedMs;
-  await chrome.storage.local.set({
-    unlockedUntil,
-    [waitKey]: 0
-  });
-
-  if (type === 'illegal') {
-    notify('Illegal unlock granted for 10 minutes.');
-  } else {
-    notify('Legitimate unlock granted for 20 minutes.');
-  }
-
-  if (targetUrl && sender && sender.tab && sender.tab.id) {
-    await chrome.tabs.update(sender.tab.id, { url: targetUrl });
-  }
-
-  // Logging is best effort and must never hold up access to the website.
-  void sendMetricIfConfigured(rules.metricID, cfg);
-  const illegalUnlockMetricID = String(cfg.illegalUnlockMetricID || '').trim();
-  if (type === 'illegal' && illegalUnlockMetricID) {
-    void sendMetricIfConfigured(illegalUnlockMetricID, cfg);
-  }
-
-  return {
-    ok: true,
-    status: 'unlock_granted',
-    unlockedUntil
-  };
+function fallbackOptions(cfg) {
+  const metricID = String(cfg.illegalUnlockMetricID || '').trim();
+  return [
+    { id: 'legitimate', name: 'Legitimate Unlock', waitSeconds: parseUnlockWaitSeconds(cfg.legitimateUnlockWaitSeconds, 60),
+      accessMinutes: 20, cooldownMinutes: 0, fallback: true },
+    { id: 'illegal', name: 'Illegal Unlock', waitSeconds: parseUnlockWaitSeconds(cfg.illegalUnlockWaitSeconds, 30),
+      accessMinutes: 10, cooldownMinutes: 0, fallback: true, metricID }
+  ];
 }
 
+function parseUnlockOptions(snapshot, cfg) {
+  const invalid = () => { throw Error('Check Temporary Unlocks in the OpenHabits Config Editor.'); };
+  if (snapshot?.ok !== true || snapshot.schemaVersion !== 'lockouts_cache_v1' ||
+      !snapshot.config || typeof snapshot.config !== 'object' || Array.isArray(snapshot.config)) invalid();
+  const policy = snapshot.config.temporaryUnlocks;
+  if (policy === undefined) return fallbackOptions(cfg);
+  if (policy?.version !== 1 || !Array.isArray(policy.items)) invalid();
+  const ids = new Set(), names = new Set();
+  const validID = id => typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(id);
+  const whole = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max;
+  return policy.items.map(item => {
+    const name = typeof item?.name === 'string' ? item.name.trim() : '';
+    if (!name || /[\r\n]/.test(name) || names.has(name.toLowerCase()) || !validID(item.id) ||
+        ids.has(item.id) || typeof item.enabled !== 'boolean' ||
+        !whole(item.waitSeconds, 0, 86400) || !whole(item.accessMinutes, 2, 1440) ||
+        !whole(item.cooldownMinutes, 0, 8e15 / MINUTE)) invalid();
+    names.add(name.toLowerCase());
+    ids.add(item.id);
+    const { id, waitSeconds, accessMinutes, cooldownMinutes, onUnlock: hook } = item;
+    const option = { id, name, waitSeconds, accessMinutes, cooldownMinutes };
+    if (hook?.action === 'shortcut' && typeof hook.shortcut === 'string' && hook.shortcut.trim()) {
+      option.phoneOnly = true;
+    } else if (hook?.action === 'log') {
+      const { metricID, value } = hook;
+      if (!validID(metricID) || !Object.hasOwn(snapshot.metricState?.allByID || {}, metricID) ||
+          snapshot.metricState.allByID[metricID]?.found !== true ||
+          !(value === undefined || Number.isFinite(value) ||
+            (typeof value === 'string' && value.trim() && !/^\s*=/.test(value)))) invalid();
+      Object.assign(option, { metricID, value });
+    } else if (hook !== undefined) invalid();
+    return item.enabled ? option : null;
+  }).filter(Boolean);
+}
 
-function getIllegalUnlockReminder(type, cfg) {
-  const illegalUnlockMetricID = String(cfg.illegalUnlockMetricID || '').trim();
-  if (type !== 'illegal' || !illegalUnlockMetricID) {
-    return '';
+async function fetchUnlockOptions(cfg) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await postServerJson(cfg, 'config_snapshot', null, controller.signal);
+    if (!response.ok) throw Error('Snapshot unavailable');
+    return parseUnlockOptions(JSON.parse(await response.text()), cfg);
+  } catch {
+    throw Error('Could not load temporary unlocks. Check the server connection and unlock settings.');
+  } finally {
+    clearTimeout(timeout);
   }
+}
 
-  return `[${illegalUnlockMetricID}] will be sent upon entry! Think carefully.`;
+async function unlockOptions(cfg) {
+  if (!cfg.lockoutsServerUrl) return fallbackOptions(cfg);
+  // Share one in-flight read across blocked tabs. Never persist the server response.
+  const key = JSON.stringify([cfg.lockoutsServerUrl, cfg.lockoutsSecret, fallbackOptions(cfg)]);
+  if (policyCache?.key === key && policyCache.until > Date.now()) return policyCache.promise;
+  const entry = { key, until: Date.now() + MINUTE, promise: fetchUnlockOptions(cfg) };
+  policyCache = entry;
+  try {
+    return await entry.promise;
+  } catch (error) {
+    if (policyCache === entry) policyCache = undefined;
+    throw error;
+  }
+}
+
+function remainingWait(option, pending, now) {
+  if (!option.waitSeconds || pending?.rule !== JSON.stringify(option)) return null;
+  const elapsed = now - pending.startedAt;
+  if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed > option.waitSeconds * 1000 + 5 * MINUTE) return null;
+  return Math.max(0, Math.ceil(option.waitSeconds - elapsed / 1000));
+}
+
+function cooldownEnd(cfg, id) {
+  return Object.hasOwn(cfg.unlockCooldowns, id) ? cfg.unlockCooldowns[id] : 0;
 }
 
 async function getUnlockState() {
   const cfg = await getConfig();
+  const options = await unlockOptions(cfg);
   const now = Date.now();
-
   return {
-    illegal: getWaitStateForType('illegal', cfg, now),
-    legitimate: getWaitStateForType('legitimate', cfg, now),
-    waitSecondsByType: {
-      illegal: getUnlockRules('illegal', cfg).waitSeconds,
-      legitimate: getUnlockRules('legitimate', cfg).waitSeconds
-    }
+    active: cfg.unlockedUntil > now,
+    items: options.map(option => ({
+      id: option.id, name: option.name, waitSeconds: option.waitSeconds, accessMinutes: option.accessMinutes,
+      cooldownMinutes: option.cooldownMinutes, phoneOnly: Boolean(option.phoneOnly), metricID: option.metricID,
+      remainingSeconds: remainingWait(option, cfg.pendingUnlock, now),
+      cooldownSeconds: Math.max(0, Math.ceil((cooldownEnd(cfg, option.id) - now) / 1000))
+    }))
   };
 }
 
-function getWaitStateForType(type, cfg, now) {
-  const waitKey = type === 'illegal' ? 'illegalUnlockWait' : 'legitimateUnlockWait';
-  const lastWait = Number(cfg[waitKey] || 0);
-  const rules = getUnlockRules(type, cfg);
+function handleUnlockAttempt(id, targetUrl, sender) {
+  const run = () => attemptUnlock(id, targetUrl, sender);
+  unlockQueue = unlockQueue.then(run, run);
+  return unlockQueue;
+}
 
-  if (!lastWait) {
-    return { isActive: false, remainingSeconds: 0 };
+async function attemptUnlock(id, targetUrl, sender) {
+  const cfg = await getConfig();
+  if (!Number.isInteger(sender?.tab?.id) || typeof targetUrl !== 'string' ||
+      !isHttpUrl(targetUrl) || !matchBlockedDomain(targetUrl, cfg.blockedDomains)) {
+    return { ok: false, error: 'Reopen the protected site.' };
+  }
+  const option = (await unlockOptions(cfg)).find(item => item.id === id);
+  const now = Date.now();
+  if (!option || option.phoneOnly || cooldownEnd(cfg, id) > now || cfg.unlockedUntil > now) {
+    return { ok: false, error: 'This option is unavailable. Reopen the site.' };
+  }
+  const remaining = remainingWait(option, cfg.pendingUnlock, now);
+  if (option.waitSeconds && remaining !== 0) {
+    await chrome.storage.local.set({ pendingUnlock: { rule: JSON.stringify(option), startedAt: now } });
+    return { ok: true, status: remaining === null ? 'timer_started' : 'too_early', waitSeconds: option.waitSeconds };
   }
 
-  const elapsed = now - lastWait;
-  if (elapsed > rules.maxWaitMs) {
-    return { isActive: false, remainingSeconds: 0 };
+  const unlockedUntil = (option.fallback ? now : Math.floor(now / MINUTE) * MINUTE) + option.accessMinutes * MINUTE;
+  const unlockCooldowns = Object.fromEntries(Object.entries(cfg.unlockCooldowns).filter(([, end]) => end > now));
+  if (option.cooldownMinutes) unlockCooldowns[id] = unlockedUntil + option.cooldownMinutes * MINUTE;
+  await chrome.storage.local.set({ unlockedUntil, pendingUnlock: null, unlockCooldowns });
+  await chrome.alarms.create(EXPIRY_ALARM, { when: unlockedUntil });
+  // Do not block the redirect or retry an ambiguous write.
+  if (option.metricID) void sendMetricIfConfigured(option.metricID, cfg, option.value);
+  void notify(option.name + ' until ' + new Date(unlockedUntil).toLocaleTimeString() + '.');
+  await chrome.tabs.update(sender.tab.id, { url: targetUrl });
+  return { ok: true, status: 'unlock_granted', unlockedUntil };
+}
+
+async function checkUnlockExpiry() {
+  const cfg = await getConfig();
+  if (cfg.unlockedUntil > Date.now()) {
+    await chrome.alarms.create(EXPIRY_ALARM, { when: cfg.unlockedUntil });
+    return;
   }
-
-  const remainingMs = Math.max(rules.minWaitMs - elapsed, 0);
-  return {
-    isActive: true,
-    remainingSeconds: Math.ceil(remainingMs / 1000)
-  };
+  const tab = await getCurrentActiveTab();
+  if (isTrackedDistractingTab(tab, cfg)) await handlePotentialSessionTransition(tab.id, tab, { reason: 'unlock_expired' });
 }
 
-
-function getUnlockRules(type, cfg) {
-  const baseRules = UNLOCK_WINDOWS[type];
-  const waitSeconds = type === 'illegal'
-    ? parseUnlockWaitSeconds(cfg && cfg.illegalUnlockWaitSeconds, baseRules.defaultWaitSeconds)
-    : parseUnlockWaitSeconds(cfg && cfg.legitimateUnlockWaitSeconds, baseRules.defaultWaitSeconds);
-
-  return {
-    ...baseRules,
-    waitSeconds,
-    minWaitMs: waitSeconds * 1000
-  };
-}
+chrome.alarms.onAlarm.addListener(alarm => {
+  if (alarm.name === EXPIRY_ALARM) return checkUnlockExpiry();
+});
+chrome.runtime.onStartup.addListener(checkUnlockExpiry);
 
 function parseUnlockWaitSeconds(value, fallback) {
   const parsed = Number(value);
@@ -272,8 +286,8 @@ async function saveOptions(payload) {
     metricLogKey: String(payload.metricLogKey || '').trim() || DEFAULTS.metricLogKey,
     screenTimeDurationMetricID: String(payload.screenTimeDurationMetricID || '').trim(),
     illegalUnlockMetricID: String(payload.illegalUnlockMetricID || '').trim(),
-    illegalUnlockWaitSeconds: parseUnlockWaitSeconds(payload.illegalUnlockWaitSeconds, UNLOCK_WINDOWS.illegal.defaultWaitSeconds),
-    legitimateUnlockWaitSeconds: parseUnlockWaitSeconds(payload.legitimateUnlockWaitSeconds, UNLOCK_WINDOWS.legitimate.defaultWaitSeconds),
+    illegalUnlockWaitSeconds: parseUnlockWaitSeconds(payload.illegalUnlockWaitSeconds, DEFAULTS.illegalUnlockWaitSeconds),
+    legitimateUnlockWaitSeconds: parseUnlockWaitSeconds(payload.legitimateUnlockWaitSeconds, DEFAULTS.legitimateUnlockWaitSeconds),
     screenTimeLoggingEnabled: Boolean(payload.screenTimeLoggingEnabled),
     notificationsEnabled: Boolean(payload.notificationsEnabled)
   });
@@ -362,7 +376,6 @@ async function handlePotentialSessionTransition(tabId, tab, details) {
   if (now < unlockedUntil) {
     const remainingMin = Math.ceil((unlockedUntil - now) / 60000);
     notify(`Lockouts: ${remainingMin}m remaining in current unlock session.`);
-    void sendMetricIfConfigured('session_active', cfg);
     return;
   }
 
@@ -596,7 +609,7 @@ async function postServerJson(cfg, key, data, signal) {
     secret: cfg.lockoutsSecret || ''
   };
 
-  if (SERVER_DECISION_KEYS.indexOf(key) !== -1) {
+  if (SERVER_DECISION_KEYS.includes(key) || key === 'config_snapshot') {
     payload.timezone = getClientTimezone();
   }
 

@@ -2,7 +2,7 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: blue; icon-glyph: code;
 
-const RUNTIME_VERSION = "2.1.0";
+const RUNTIME_VERSION = "2.1.1";
 
 // Clock alarms are scheduled to whole minutes. Advance both the calendar
 // event end and local access expiry so an alarm cannot precede local expiry.
@@ -1018,8 +1018,51 @@ function requestSync(s, now, {background = false, candidate} = {}) {
   return snapshotPlan(plan, prepared, {background, candidate});
 }
 
-function finishSnapshot(s, req) {
-  const {state, background, candidate} = object(req.context, "Sync context");
+// Use the same effective-day rule as the Sheet. A correction can clear a
+// task only after a fresh, successful snapshot confirms that specific metric.
+function correctedCompletions(cache, correction, now) {
+  const {timezone, extension} = cache.correctionClock || {};
+  const generated = Date.parse(cache.generatedAtISO);
+  if (!timezone || !Number.isFinite(extension) || !Number.isFinite(generated) ||
+      generated > +now + 30000 || +now - generated > 90000) return;
+  const format = new Intl.DateTimeFormat("en-US", {timeZone:timezone, year:"numeric", month:"2-digit", day:"2-digit"});
+  const day = ms => {
+    const p = Object.fromEntries(format.formatToParts(new Date(ms - extension * 3600000)).map(x => [x.type,x.value]));
+    return [p.year,p.month,p.day].join("-");
+  };
+  if (day(generated) !== correction.day || day(+now) !== correction.day) return;
+  const metricsByID = correction.ids.flatMap(metricID => {
+    const r = cache.reminderState?.byID?.[metricID];
+    return r?.found === true && r.complete === true ? [{metricID,found:true,complete:true}] : [];
+  });
+  if (!metricsByID.length) return;
+  const vd = cache.virtualDay;
+  const completionScope = {timezone, evaluatedAtISO:cache.generatedAtISO};
+  if (vd.enabled) {
+    if (vd.dayKey !== correction.day || !(Date.parse(vd.windowStartISO) <= generated &&
+        Date.parse(vd.windowEndISO) > generated)) return;
+    completionScope.windowStartISO = vd.windowStartISO;
+    completionScope.windowEndISO = vd.windowEndISO;
+  } else if (extension) {
+    // Find the two boundaries by local date, including days with a DST change.
+    const boundary = (lo, hi, target) => {
+      while (hi - lo > 1) {
+        const mid = Math.floor((hi + lo) / 2);
+        if (day(mid) < target) lo = mid;
+        else hi = mid;
+      }
+      return new Date(hi).toISOString();
+    };
+    const span = 36 * 3600000;
+    completionScope.windowStartISO = boundary(generated - span, generated, correction.day);
+    const next = new Date(Date.parse(correction.day) + 86400000).toISOString().slice(0,10);
+    completionScope.windowEndISO = boundary(generated, generated + span, next);
+  }
+  return {ok:true, metricsByID, completionScope};
+}
+
+function finishSnapshot(s, req, now) {
+  const {state, background, candidate, correction} = object(req.context, "Sync context");
   const record = state.route !== "sync";
   let status;
   try {
@@ -1034,6 +1077,18 @@ function finishSnapshot(s, req) {
       catch (error) { s.write("settings.json", previous || {}); throw error; }
     } else {
       commitCache(s, synced);
+    }
+    if (record && correction && state.result?.applied === true && state.result.day === correction.day) {
+      try {
+        const report = correctedCompletions(synced, correction, now);
+        if (report) {
+          state.recordResponse = report;
+          state.runCalendarCleanup = true;
+        }
+      } catch (_) {
+        // Optional alarm cleanup cannot invalidate a confirmed Sheet edit.
+        state.notification += " Check task alarms in Calendar Alarms.";
+      }
     }
     const count = synced.loggerMenu?.items?.length;
     status = {cacheOK:1, updatedState:"", refreshed:true};
@@ -1068,7 +1123,9 @@ function beginRequest(raw, s, now) {
     if (!cmd.request || (commit && !cmd.token)) return problem("Preview the correction first.");
     return {...done({}),route:"record",url,
       recordBody:JSON.stringify({key:cmd.action, secret, data:{request:cmd.request,token:cmd.token}}),
-      context:JSON.stringify({correction:cmd.action,url})};
+      context:JSON.stringify({correction:cmd.action,url, edit:commit &&
+        ["log","correct"].includes(cmd.request.operation) && Array.isArray(cmd.request.entries)
+          ? {day:cmd.request.day, ids:cmd.request.entries.map(e=>e[0])} : undefined})};
   }
   if (cmd?.action === "timer_review") {
     if (Object.keys(cmd).length !== 5 || typeof cmd.id !== "string" || typeof cmd.ticket !== "string") {
@@ -1124,9 +1181,9 @@ function feedback(reply) {
 }
 
 function finishRecording(s, now, req) {
-  const {entries, url, timer, correction} = object(req.context, "Recording context");
+  const {entries, url, timer, correction, edit} = object(req.context, "Recording context");
   if (correction) {
-    // A correction is never a live completion or an instruction to run hooks.
+    // Only the subsequent snapshot may authorize completion cleanup.
     const reply = object(req.response, "Correction response");
     if (reply.ok !== true || correction === "correction_preview") return done(reply);
     if (reply.applied !== true) return problem("Check the Sheet before retrying the correction.");
@@ -1135,7 +1192,7 @@ function finishRecording(s, now, req) {
       const active = connection(s);
       if (active.url !== url) throw new Error("Connection changed");
       return snapshotPlan(state, {...active, clientNow:new Date(+now + offsetMinutes(offset(now)) * 60000)
-        .toUTCString().replace("GMT",offset(now))});
+        .toUTCString().replace("GMT",offset(now))}, {correction:edit});
     } catch (_) {
       state.notification += " Sync OpenHabits to refresh your menu.";
       return state;
@@ -1210,7 +1267,7 @@ function openHabitsRequest(request, s, now) {
         return requestSync(s, now, {candidate});
       }
       case "record_response": return finishRecording(s, now, request);
-      case "snapshot_response": return finishSnapshot(s, request);
+      case "snapshot_response": return finishSnapshot(s, request, now);
       default: return problem("Unknown OpenHabits operation.");
     }
   } catch (_) {

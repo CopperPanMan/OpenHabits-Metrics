@@ -1,6 +1,6 @@
 {
   "product": "OpenHabits Metrics",
-  "runtimeVersion": "2.1.0",
+  "runtimeVersion": "2.1.1",
   "inputFormat": "command_or_list",
   "shortcut": {
     "builder": "tools/build_shortcut.py",
