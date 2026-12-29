@@ -56,28 +56,33 @@ button {
   cursor: pointer;
 }
 
-button + button {
-  margin-left: 8px;
-  background: #ff6a5f;
-}
-
-
-.row .unlock-button {
-  background: #ff6a5f;
-}
-
-.row .unlock-button.unlock-waiting {
-  background: #666e80;
-}
-
-.status-hint {
-  color: #8b95ab;
+#target, #message {
+  overflow-wrap: anywhere;
 }
 
 .row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  display: grid;
+  gap: 10px;
+}
+
+.unlock-button {
+  margin: 0;
+  text-align: left;
+  font-size: 15px;
+  line-height: 1.5;
+  padding: 14px 16px;
+  background: #304e96;
+  overflow-wrap: anywhere;
+}
+
+.unlock-button:enabled:hover {
+  background: #385eb8;
+}
+
+.unlock-button:disabled {
+  background: #303441;
+  color: #cad0df;
+  cursor: default;
 }
 
 #status {

@@ -24,15 +24,21 @@ The extension times a protected website while its tab is active, its window is f
 
 Check the duration cell after a short permitted session. A duration block should refer to this same metric ID if it is meant to enforce that usage.
 
-## Temporary access and penalties
+## Temporary unlocks
 
-The block page offers legitimate and penalty unlocks. Defaults are a 60-second wait for 20 minutes of legitimate access, or a 30-second wait for 10 minutes of penalty access. Complete the second click after the wait and within five minutes. Wait lengths are configurable; these desktop durations differ from the minute-aligned iOS runtime durations.
+1. In the OpenHabits Config Editor, open **Blocks → Temporary Unlocks**. Set the order, wait, maximum access and cooldown for each option. Apply the configuration to the Sheet.
+2. Open a blocked website. The page reads the options from the existing `config_snapshot` endpoint. A zero wait grants access immediately. Otherwise, click once to start the wait and again within five minutes after it finishes. Clicking early restarts the wait. Choosing another option replaces the pending request.
+3. Check the expiry time. Configured access ends on a whole minute, up to 59 seconds early. Chrome rechecks the active protected site at expiry. Each cooldown starts then and applies only to that option, across protected sites in this profile. The phone and other profiles have independent clocks.
 
-On grants, the extension attempts no-value recordings for the built-in IDs `illegal_unlock` and `legitimate_unlock`. Create timestamp metrics with those IDs if you want a daily record of each unlock type. The optional **Illegal Unlock metric ID** sends an additional no-value recording on penalty grants.
+**On unlock → Log a metric** sends one recording per grant. Use a timestamp metric without a value or supply an explicit value for a numeric metric. No built-in unlock or session metrics are sent. A **Run a Shortcut** option is marked iPhone only and cannot grant website access.
 
-For a once-per-day penalty, use a timestamp/keep-first metric with a negative point value and a distinct supporting points row. Number/add penalties need an explicit value, which the current extension's unlock logger does not send; deducting points on every grant would require a client change. Verify the Sheet and points rows rather than treating the unlock notification as a scoring confirmation.
+The worker shares the list for up to one minute. After changing settings, reopen the site after that minute. Empty or fully disabled lists offer no unlocks. If Chrome already received a blocked decision but cannot read valid unlock settings, the block page offers **Retry**.
 
-Extension state lives in Chrome's local storage. Source updates need **Reload** on `chrome://extensions`; configuration changes in your Sheet do not require reinstalling. If blocking or logging fails, recheck the URL/secret and the [server troubleshooting steps](maintenance.md#troubleshooting).
+With no server URL or a Sheet that omits the entire Temporary Unlocks section, local options apply. These default to a 60-second wait for 20 minutes or a 30-second wait for 10 minutes. Only the optional local Illegal Unlock metric can be recorded in this mode, and only with a server.
+
+## Update and troubleshoot
+
+Replace files inside the existing unpacked folder and select **Reload** on the Lockouts Client card at `chrome://extensions`. Version 0.2 uses the alarms permission to recheck access at expiry. Keep the same folder to retain local settings. Sheet edits need no extension reinstall. Check the URL, secret and [server troubleshooting steps](maintenance.md#troubleshooting) if requests fail.
 
 With a server URL configured, the desktop extension fails open: connection failures, timeouts, HTTP errors, authentication/configuration errors, and unreadable decisions allow website access. A notification explains the problem, at most once per minute and subject to your notification setting. Transient failures are retried once; each attempt has a three-second timeout. A valid blocked decision still redirects to the block page with the rule's explanation. After an outage, the next navigation or tab activation checks the server again, including when screen-time logging is enabled.
 

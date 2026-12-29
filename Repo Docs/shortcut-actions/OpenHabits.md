@@ -142,7 +142,8 @@ Rebuild the shortcut to embed the updated Logger and Runtime. The 93 actions abo
 | Return | 92–93 | Output the preview dictionary to the existing WebView. Cancel or dismiss to stop. |
 | Confirm | 1–28, 49–59 | Send `correction_apply` with the same request and its one-use token. |
 | Refresh | 60–71 | Request the current snapshot only after a confirmed correction. |
-| Finish | 83–93 | Show the result and return it. No live task completion, timer hooks or Notion writes run. |
+| Check tasks | 72–80 | For a log or correction on the current tracking day, send only the edited metrics confirmed complete in the fresh snapshot to Calendar Alarm Engine. Skip older days, removals and failed refreshes. |
+| Finish | 81–93 | Show and return the saved correction. Timer hooks and Notion writes stay off. |
 
 See [correction setup and device checks](../guides/corrections.md). No changes are required to personal timer or metric shortcuts.
 

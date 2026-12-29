@@ -1282,7 +1282,7 @@
 
   function renderUnlocks() {
     const container = toggleSection('Temporary Unlocks','temporary-unlocks',false,
-      'Choose what Allowed offers on iPhone. These settings apply across protected apps and leave Chrome unchanged.');
+      'Choose what Allowed offers on iPhone and what Lockouts Client offers in Chrome. Waits, access and cooldowns are separate on each device and Chrome profile. Options that run a Shortcut require iPhone.');
     container.classList.add('temporary-unlocks');
     const policy = state.lockouts.temporaryUnlocks;
     if (policy === undefined) {
@@ -1325,7 +1325,7 @@
       controls.append(button('Remove','danger',() => { policy.items.splice(index,1); renderAll(); }));
       const grid = document.createElement('div');
       grid.className = 'grid';
-      field(grid,'Option name',makeInput({value:item.name,onChange:v => {item.name=v;summary();}}),'Shown in the Allowed list.');
+      field(grid,'Option name',makeInput({value:item.name,onChange:v => {item.name=v;summary();}}),'Shown in Allowed and on the Chrome block page.');
       for (const [key,label,min,help] of [
         ['waitSeconds','Wait (seconds)',0,'Zero allows immediate access. Reopening early restarts a positive wait.'],
         ['accessMinutes','Access up to (minutes)',2,'Minimum 2 minutes so the alarm always has at least one minute of lead time.'],
@@ -1374,7 +1374,7 @@
       sectionOpenState.set('unlock-' + id,true);
       renderAll();
     }),reset);
-    container.append(actions,fieldHint('Apply the configuration to the Sheet, then choose Sync OpenHabits on the phone. Update the Allowed and Locked shortcuts once to use these options.'));
+    container.append(actions,fieldHint('Apply the configuration to the Sheet, then choose Sync OpenHabits on the phone. Update Allowed, Locked and Lockouts Client once. Chrome refreshes options on a new block page within a minute.'));
     return container;
   }
 
