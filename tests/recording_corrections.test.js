@@ -287,3 +287,20 @@ test('erasing today returns the streak to yesterday and clears the daily streak 
   assert.equal(f.apply(p.token,erase).ok,true);
   assert.equal(f.get('streak'),'');
 });
+
+test('elapsed displays handle Date cells on the selected and later days without rewriting later durations',()=>{
+  const f=sheet();
+  const d=new Date('1899-12-30T01:15:00Z'), later=new Date('1899-12-31T02:30:00Z');
+  f.set('work',d,4); f.set('work',later,5);
+  const get=f.sheet.getRange;
+  f.sheet.getRange=(...p)=>({...get(...p),getDisplayValues:()=>[['','1:15:00','26:30:00']]});
+  const addition={entries:[['work','00:20:00']],time:undefined};
+  const r=f.preview(addition);
+  assert.equal(r.preview.changes[0].previous,'01:15:00');
+  assert.equal(r.preview.changes[0].value,'01:35:00');
+  assert.equal(f.get('work',4),d);
+  assert.equal(f.apply(r.token,addition).applied,true);
+  assert.equal(f.get('work',4),'01:35:00');
+  assert.equal(f.get('work',5),later);
+  assert.equal(f.get('work_points',5),1590);
+});

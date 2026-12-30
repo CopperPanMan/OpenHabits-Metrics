@@ -2,7 +2,7 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: blue; icon-glyph: code;
 
-const RUNTIME_VERSION = "2.2.1";
+const RUNTIME_VERSION = "2.2.2";
 
 // Clock alarms are scheduled to whole minutes. Advance both the calendar
 // event end and local access expiry so an alarm cannot precede local expiry.
@@ -384,8 +384,19 @@ function appOpen(s, now) {
 
   // Expired attempts fall through without clearing their fields.
   // Supply the existing evaluator's cache without Shortcut file I/O.
-  const cache = validateCache(s.read("lockoutCache.json"));
+  return evaluationPlan(s, now);
+}
 
+function evaluationPlan(s, now) {
+  const cache = validateCache(s.read("lockoutCache.json"));
+  if (!trackingWindowCurrent(cache, now)) {
+    // Never grant a task block from the previous tracking window. Locked
+    // already requests a fresh snapshot before retrying a blocked task.
+    for (const block of cache.config.blocks) {
+      if (block.type !== "task_block") continue;
+      for (const id of block.typeSpecific?.task_block_IDs || []) delete cache.metricState.allByID[id];
+    }
+  }
   return {
     route: "evaluate",
     cacheJSON: JSON.stringify(cache)
@@ -410,6 +421,19 @@ function beginUnlock(s, now, type) {
         : `${rule.wait}s timer started for legitimate unlock.`) +
       "\nValid for 5 minutes. Attempting early entry will reset the timer."
   };
+}
+
+function trackingWindowCurrent(cache, now) {
+  const v = cache.virtualDay;
+  if (v?.enabled && !(Date.parse(v.windowStartISO) <= +now && +now < Date.parse(v.windowEndISO))) return false;
+  const clock = cache.correctionClock;
+  const stamp = Date.parse(cache.generatedAtISO || cache.lastUpdated);
+  if (!clock?.timezone || !Number.isFinite(clock.extension)) return true;
+  try {
+    const format = new Intl.DateTimeFormat("en-US", {timeZone:clock.timezone,year:"numeric",month:"numeric",day:"numeric"});
+    const day = t => format.format(new Date(+t - clock.extension * 3600000));
+    return day(stamp) === day(now);
+  } catch (_) { return false; }
 }
 
 function prepareCache(s, now, input) {
@@ -447,12 +471,13 @@ function prepareCache(s, now, input) {
     input !== null &&
     input !== "";
 
+  const currentDay = valid && trackingWindowCurrent(cache, now) &&
+    (cache.correctionClock?.timezone || sameDay(new Date(cache.lastUpdated), now));
   const fresh =
-    valid &&
+    currentDay &&
     age >= 0 &&
     age <= 18000000 &&
-    sameDay(new Date(cache.lastUpdated), now) &&
-    previous === current;
+    (previous === current || (previous === "" && cache.config.globals?.cacheTimezoneMode === "script"));
 
   if (fresh && hasInput && input !== "fetch_new_cache") {
     const response = object(input, "Metric response");
@@ -467,6 +492,7 @@ function prepareCache(s, now, input) {
     }
 
     let changed = false;
+    const evaluated = Date.parse(response.completionScope?.evaluatedAtISO);
     const entries = cache.metricState.allByID;
 
     for (const item of response.metricsByID) {
@@ -493,9 +519,19 @@ function prepareCache(s, now, input) {
         continue;
       }
 
-      if (item.value !== undefined && item.value !== null && item.value !== "" &&
-          String(entry.value) !== String(item.value)) {
-        entry.value = item.value;
+      const itemStamp = Date.parse(entry.recordedAtISO || cache.generatedAtISO);
+      if (Number.isFinite(evaluated) && evaluated < itemStamp) continue;
+      const clear = item.status === "late_overwritten" && item.complete === false;
+      if (clear || (item.value != null && item.value !== "" &&
+          (String(entry.value) !== String(item.value) ||
+           (item.status === "written" && String(entry.displayValue) !== String(item.value))))) {
+        entry.value = clear ? "" : item.value;
+        entry.rawValue = entry.value;
+        entry.displayValue = String(entry.value);
+        changed = true;
+      }
+      if (Number.isFinite(evaluated) && evaluated > (itemStamp || 0)) {
+        entry.recordedAtISO = response.completionScope.evaluatedAtISO;
         changed = true;
       }
       const score = cache.loggerMenu?.scores?.[item.metricID];
@@ -513,7 +549,12 @@ function prepareCache(s, now, input) {
     }
 
     // The header and every overlapping group should reflect the same reply.
-    if (cache.loggerMenu && Number.isFinite(response.todayPoints)) {
+    const latest = Date.parse(cache.lastRecordingISO || cache.generatedAtISO);
+    if (Number.isFinite(evaluated) && evaluated > (latest || 0)) {
+      cache.lastRecordingISO = response.completionScope.evaluatedAtISO;
+      changed = true;
+    }
+    if (cache.loggerMenu && Number.isFinite(response.todayPoints) && !(evaluated < latest)) {
       for (const reminder of Object.values(cache.reminderState?.byID || {})) {
         if (reminder && typeof reminder === "object" && reminder.todayPoints !== response.todayPoints) {
           reminder.todayPoints = response.todayPoints;
@@ -533,8 +574,8 @@ function prepareCache(s, now, input) {
     };
   }
 
-  // Preserve the existing throttle, including forced refreshes.
-  if (valid && age >= 0 && age <= 15000) {
+  // Never throttle a confirmed recording or a change of tracking day.
+  if (currentDay && (!hasInput || input === "fetch_new_cache") && age >= 0 && age <= 15000) {
     return {
       cacheOK: fresh ? 1 : 0,
       updatedState: ""
@@ -583,11 +624,23 @@ function prepareCache(s, now, input) {
   return result;
 }
 
+function checkSnapshotOrder(s, snapshot) {
+  let prior;
+  try { prior = s.read("lockoutCache.json"); }
+  catch (error) { if (error.name !== "SyntaxError") throw error; return; }
+  try { validateCache(prior); } catch (_) { return; }
+  const stamp = Date.parse(snapshot.generatedAtISO || snapshot.lastUpdated);
+  if (!Number.isFinite(stamp) || Date.parse(prior.generatedAtISO || prior.lastUpdated) > stamp ||
+      Date.parse(prior.lastRecordingISO) > stamp)
+    throw Error("A newer snapshot is already on this phone.");
+}
+
 function commitCache(s, response) {
   let cache;
 
   try {
     cache = validateCache(response);
+    checkSnapshotOrder(s,cache);
   } catch (_) {
     return {
       cacheOK: 0,
@@ -639,14 +692,7 @@ function dispatch(raw, s, now) {
       // The recursive task-block pass only reevaluates the cache.
       // It neither refreshes the cache nor processes unlock state.
       if (list[1] === "task_block") {
-        const cache = validateCache(
-          s.read("lockoutCache.json")
-        );
-
-        return {
-          route: "evaluate",
-          cacheJSON: JSON.stringify(cache)
-        };
+        return evaluationPlan(s, now);
       }
 
       return appOpen(s, now);
@@ -764,10 +810,26 @@ async function readPresetEvents(name, start, end) {
 
 // Calendar access is optional for the logger. A setup warning must never turn
 // a successful snapshot into a failure or interrupt a background task refresh.
+function checkExitCalendar(name) {
+  if (typeof FileManager === "undefined") return;
+  const fm = FileManager.iCloud();
+  const root = fm.bookmarkedPath("Shortcuts");
+  const path = fm.joinPath(root, "OpenHabits/Calendar Alarms/settings.json");
+  if (!fm.fileExists(path)) return;
+  if (fm.isFileDownloaded && !fm.isFileDownloaded(path))
+    throw Error("Download Calendar Alarms settings in Files to check automatic exits.");
+  const settings = JSON.parse(fm.readString(path));
+  if (settings.disabledCalendars?.some(title => String(title).trim() === name))
+    throw Error("Enable “" + name + "” in Calendar Alarms settings for automatic exits.");
+}
 async function checkLockoutCalendar(plan, s) {
   try {
     const cache = validateCache(s.read("lockoutCache.json"));
-    if (cache.config.blocks.length) await lockoutCalendar(presetCalendarName(cache), true);
+    if (cache.config.blocks.length) {
+      const name = presetCalendarName(cache);
+      await lockoutCalendar(name,true);
+      checkExitCalendar(name);
+    }
   } catch (error) {
     plan.notification = [plan.notification, "App protection: " + error.message].filter(Boolean).join("\n");
   }
@@ -782,6 +844,7 @@ function calendarActionsReceiver(installed) {
 }
 async function saveUnlockExpiry(s, now, deadline, installed) {
   const name = presetCalendarName(validateCache(s.read("lockoutCache.json")));
+  checkExitCalendar(name);
   const calendar = await lockoutCalendar(name, true);
   const event = new CalendarEvent();
   event.calendar = calendar;
@@ -1124,6 +1187,20 @@ function problem(message) {
   return done({ok:false, cacheOK:0, updatedState:"", metricsByID:[], errors:[message]}, message);
 }
 
+function guardTimerSwitch(store, previous, candidate) {
+  if (!candidate || !previous?.webAppId || previous.webAppId === candidate.webAppId) return;
+  const timers = store.read(TIMER_FILE) || {};
+  const legacy = store.read(OLD_MENU_TIMERS) || {};
+  const running = value => !!value && value !== "null";
+  const busy = Object.keys(timers).some(k =>
+    (k.endsWith("_startTime") && running(timers[k])) ||
+    (k.endsWith("_pendingSeconds") && Number(timers[k]) >= 1)) ||
+    Object.entries(legacy).some(([id,row]) =>
+      !(id+"_startTime" in timers || id+"_pendingSeconds" in timers) &&
+      (running(row?.started) || Number(row?.pendingSeconds) >= 1));
+  if (busy) throw Error("Stop active timers and review pending time before changing deployments.");
+}
+
 function connection(s, candidate) {
   const settings = candidate || s.read("settings.json");
   if (!settings || typeof settings.webAppId !== "string" ||
@@ -1139,7 +1216,7 @@ function snapshotPlan(state, prepared, extra = {}) {
   if (!prepared.url) return state;
   return {...state, needsSnapshot:true, url:prepared.url,
     snapshotBody:JSON.stringify({key:"config_snapshot", secret:prepared.secret, clientNow:prepared.clientNow}),
-    context:JSON.stringify({state, ...extra})};
+    context:JSON.stringify({state, snapshotURL:prepared.url, ...extra})};
 }
 
 function requestSync(s, now, {background = false, candidate} = {}) {
@@ -1197,21 +1274,26 @@ function correctedCompletions(cache, correction, now) {
 }
 
 function finishSnapshot(s, req, now) {
-  const {state, background, candidate, correction} = object(req.context, "Sync context");
+  const {state, background, candidate, correction, snapshotURL} = object(req.context, "Sync context");
   const record = state.route !== "sync";
   let status;
   try {
     const snapshot = validateCache(req.response);
-    if (!snapshot.generatedAtISO) throw new Error("Missing snapshot date.");
+    if (!Number.isFinite(Date.parse(snapshot.generatedAtISO))) throw new Error("Missing snapshot date.");
+    if (!candidate && snapshotURL && connection(s).url !== snapshotURL)
+      throw Error("Connection changed.");
     const synced = snapshot;
     if (candidate) {
       // Verify the candidate before replacing either local file.
       const previous = s.read("settings.json");
+      guardTimerSwitch(s,previous,candidate);
+      if (previous?.webAppId === candidate.webAppId) checkSnapshotOrder(s,synced);
       s.write("settings.json", {...previous, ...candidate});
       try { s.write("lockoutCache.json", synced); }
       catch (error) { s.write("settings.json", previous || {}); throw error; }
     } else {
-      commitCache(s, synced);
+      checkSnapshotOrder(s,synced);
+      s.write("lockoutCache.json", synced);
     }
     if (record && correction && state.result?.applied === true && state.result.day === correction.day) {
       try {
@@ -1232,9 +1314,11 @@ function finishSnapshot(s, req, now) {
         count == null ? "Synced. Enable Logger Menu in the editor to add items." :
           "Synced " + count + " menu items."].filter(Boolean).join("\n");
     }
-  } catch (_) {
+  } catch (error) {
     status = {cacheOK:0, updatedState:"", refreshed:false};
-    state.notification = [state.notification, "Sync failed. Check your connection and settings."].filter(Boolean).join("\n");
+    const message = /^(Stop active timers|A newer snapshot)/.test(error.message) ? error.message :
+      "Sync failed. Check your connection and settings.";
+    state.notification = [state.notification, message].filter(Boolean).join("\n");
   }
   // A failed secondary fetch cannot invalidate an acknowledged recording.
   if (!record) state.result = status;
@@ -1433,6 +1517,7 @@ function openHabitsRequest(request, s, now) {
         const previous = s.read("settings.json");
         const secret = request.secret || (webAppId === previous?.webAppId ? previous.openHabitsSecret : "");
         const candidate = {webAppId, openHabitsSecret:secret};
+        guardTimerSwitch(s,previous,candidate);
         connection(s, candidate);
         return requestSync(s, now, {candidate});
       }
@@ -1440,8 +1525,9 @@ function openHabitsRequest(request, s, now) {
       case "snapshot_response": return finishSnapshot(s, request, now);
       default: return problem("Unknown OpenHabits operation.");
     }
-  } catch (_) {
-    return problem("Check your OpenHabits input, settings and Shortcuts bookmark.");
+  } catch (error) {
+    return problem(/^Stop active timers/.test(error.message) ?
+      error.message : "Check your OpenHabits input, settings and Shortcuts bookmark.");
   }
 }
 

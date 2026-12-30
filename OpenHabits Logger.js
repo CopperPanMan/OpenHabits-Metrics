@@ -48,6 +48,8 @@ function isFresh(cache, now) {
   const today = trackingDay(cache?.correctionClock,now);
   const sameDay = today ? trackingDay(cache.correctionClock,new Date(cache.generatedAtISO || stamp)) === today :
     stamp.toDateString() === now.toDateString();
+  if (cache?.virtualDay?.enabled && !(Date.parse(cache.virtualDay.windowStartISO) <= +now &&
+      +now < Date.parse(cache.virtualDay.windowEndISO))) return false;
   return cache?.ok === true && age >= 0 && age <= 5 * 3600000 && sameDay && (!saved || saved === zone);
 }
 
@@ -1013,7 +1015,35 @@ async function readServer(settings,key,data) {
   return request.loadJSON();
 }
 
+function guardTimerSwitch(store, previous, candidate) {
+  if (!candidate || !previous?.webAppId || previous.webAppId === candidate.webAppId) return;
+  const timers = store.read(TIMER_FILE) || {};
+  const legacy = store.read(OLD_MENU_TIMERS) || {};
+  const running = value => !!value && value !== "null";
+  const busy = Object.keys(timers).some(k =>
+    (k.endsWith("_startTime") && running(timers[k])) ||
+    (k.endsWith("_pendingSeconds") && Number(timers[k]) >= 1)) ||
+    Object.entries(legacy).some(([id,row]) =>
+      !(id+"_startTime" in timers || id+"_pendingSeconds" in timers) &&
+      (running(row?.started) || Number(row?.pendingSeconds) >= 1));
+  if (busy) throw Error("Stop active timers and review pending time before changing deployments.");
+}
+
+function checkExitCalendar(name) {
+  if (typeof FileManager === "undefined") return;
+  const fm = FileManager.iCloud();
+  const root = fm.bookmarkedPath("Shortcuts");
+  const path = fm.joinPath(root, "OpenHabits/Calendar Alarms/settings.json");
+  if (!fm.fileExists(path)) return;
+  if (fm.isFileDownloaded && !fm.isFileDownloaded(path))
+    throw Error("Download Calendar Alarms settings in Files to check automatic exits.");
+  const settings = JSON.parse(fm.readString(path));
+  if (settings.disabledCalendars?.some(title => String(title).trim() === name))
+    throw Error("Enable “" + name + "” in Calendar Alarms settings for automatic exits.");
+}
+
 async function refreshMenu(store,previous,candidate,request=readServer) {
+  guardTimerSwitch(store,previous,candidate);
   const cache = await request(candidate || previous,'config_snapshot');
   check(cache?.ok === true && cache.schemaVersion === 'lockouts_cache_v1' &&
     Number.isFinite(Date.parse(cache.generatedAtISO)) && Number.isFinite(Date.parse(cache.lastUpdated)) &&
@@ -1025,9 +1055,14 @@ async function refreshMenu(store,previous,candidate,request=readServer) {
   check(previous?.webAppId === current?.webAppId && previous?.openHabitsSecret === current?.openHabitsSecret,
     'Settings changed. Try again.');
   let old;
-  try { old = store.read('lockoutCache.json'); } catch (_) { /* Sync can repair a damaged cache. */ }
+  try { old = store.read('lockoutCache.json'); } catch (error) {
+    if (error.name !== 'SyntaxError') throw error;
+  }
+  guardTimerSwitch(store,previous,candidate);
   if (!candidate || candidate.webAppId === previous?.webAppId) {
-    check(!(Date.parse(old?.lastUpdated) > Date.parse(cache.lastUpdated)), 'A newer snapshot is already on this phone.');
+    const next = Date.parse(cache.generatedAtISO);
+    check(!(Date.parse(old?.generatedAtISO || old?.lastUpdated) > next || Date.parse(old?.lastRecordingISO) > next),
+      'A newer snapshot is already on this phone.');
   }
   if (candidate) store.write('settings.json',candidate);
   try { store.write('lockoutCache.json',cache); }
@@ -1041,6 +1076,7 @@ async function refreshMenu(store,previous,candidate,request=readServer) {
       if (matches.length!==1 || !matches[0].allowsContentModifications)
         return ' App protection needs one writable calendar named “'+name+'”.';
     } catch (_) {return ' Check calendar access for Scriptable in Settings.';}
+    try { checkExitCalendar(name); } catch (error) {return ' '+error.message;}
   }
   return '';
 }
@@ -1460,10 +1496,11 @@ async function launch(raw, tap) {
           const candidate = candidateSettings(previous,input);
           env.calendarWarning = await refreshMenu(env.store,previous,candidate);
           return true;
-        } catch (_) {
+        } catch (error) {
           setup.id=input.id;
           setup.saved=!!previous?.openHabitsSecret && input.id===previous.webAppId;
-          setup.message='Could not verify this connection. Check the Web App ID, secret and network. Previous settings were kept.';
+          setup.message=/^Stop active timers/.test(error.message) ? error.message :
+            'Could not verify this connection. Check the Web App ID, secret and network. Previous settings were kept.';
         }
       }
       return false;

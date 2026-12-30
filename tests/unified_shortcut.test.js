@@ -158,6 +158,13 @@ for(const testing of [false,true])test('generated native workflow has valid bind
   await install();assert.equal(output.needsSetup,false);
   assert.equal(writes.length,testing?2:3);
   assert.doesNotMatch(JSON.stringify(output),/secret/);
+  const runtimePath='/Scripts/'+name+' Runtime.js', loggerPath='/Scripts/'+name+' Logger.js';
+  files[runtimePath]='old-runtime'; files[loggerPath]='old-logger';
+  const write=fm.writeString;
+  fm.writeString=(p,value)=>{if(p===loggerPath && value!=='old-logger')throw Error('disk full');write(p,value);};
+  await assert.rejects(install(),/disk full/);
+  assert.equal(files[runtimePath],'old-runtime');assert.equal(files[loggerPath],'old-logger');
+  assert.ok(Object.keys(files).some(k=>k.startsWith(runtimePath+'.')&&files[k]==='old-runtime'));
 });
 
 // Follow the actual variable bindings and control-flow markers with simulated
@@ -411,4 +418,39 @@ test('a hidden one-tap group stays native, and any prompt sends the entire group
   assert.equal(prompted.vibrate,true);
   assert.equal(prompted.recordBody,undefined);
   assert.doesNotMatch(prompted.menuURL,/vibrate|test-secret/);
+});
+
+test('a delayed sync cannot replace a newer snapshot or a confirmed local patch',async()=>{
+  const f=server(),d=device();
+  const first=await d.start({action:'sync'}),other=await d.start({action:'sync'});
+  const a=f.post(null,'config_snapshot');
+  f.setNow('2026-10-06T12:00:05Z');f.post([['water',1]]);
+  const b=f.post(null,'config_snapshot');
+  await d.finish('snapshot_response',other,b);
+  const late=await d.finish('snapshot_response',first,a);
+  assert.equal(late.result.cacheOK,0);
+  assert.equal(d.files['lockoutCache.json'].metricState.allByID.water.value,1);
+  const active=d.files['lockoutCache.json'];
+  active.lastRecordingISO='2026-10-06T12:00:10Z';
+  assert.equal((await d.finish('snapshot_response',other,b)).result.cacheOK,0);
+  assert.equal(d.files['lockoutCache.json'].lastRecordingISO,active.lastRecordingISO);
+});
+test('carryover expiration invalidates both Locked passes and bypasses the 15 second sync throttle',()=>{
+  const f=server(),d=device(),c=f.post(null,'config_snapshot');
+  const end=new Date('2026-10-06T09:00:00Z');
+  c.generatedAtISO=c.lastUpdated='2026-10-06T08:59:55Z';
+  c.virtualDay={enabled:true,timezoneOffsetRFC2822:runtime.offset(end),windowStartISO:'2026-10-05T09:00:00Z',windowEndISO:end.toISOString()};
+  c.correctionClock={timezone:'America/New_York',extension:5};
+  c.config.blocks=[{type:'task_block',typeSpecific:{task_block_IDs:['water']}}];
+  c.metricState.allByID.water.value=1;
+  d.files['lockoutCache.json']=c;
+  const s={read:k=>clone(d.files[k]||null),write:()=>assert.fail()};
+  for(const enabled of [true,false]){
+    c.virtualDay.enabled=enabled;
+    assert.equal(JSON.parse(runtime.appOpen(s,new Date(+end-1)).cacheJSON).metricState.allByID.water.value,1);
+    for(const input of [['app_open'],['app_open','task_block']])
+      assert.equal(JSON.parse(runtime.dispatch(input,s,end).cacheJSON).metricState.allByID.water,undefined);
+    assert.ok(runtime.prepareCache(s,end,'fetch_new_cache').url);
+    assert.ok(runtime.prepareCache(s,end,{ok:true,metricsByID:[{metricID:'water',status:'written',value:1}]}).url);
+  }
 });

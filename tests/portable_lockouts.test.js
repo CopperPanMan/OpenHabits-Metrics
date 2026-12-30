@@ -323,3 +323,11 @@ test('expiry routes use the exact Calendar Alarms name and retain the existing H
     assert.deepEqual(JSON.parse(action.input[0]),{action:'open',operation:'home_screen'});
   }
 });
+
+test('a disabled lockout calendar warns instead of promising an automatic exit',async()=>{
+  const api=vm.createContext({Date,FileManager:{iCloud:()=>({bookmarkedPath:()=>'/Shortcuts',
+    joinPath:(root,path)=>root+'/'+path,fileExists:()=>true,readString:()=>JSON.stringify({disabledCalendars:[' Work Modes ']})})}});
+  vm.runInContext(source('OpenHabits Runtime.js').replace(/await main\(\);\s*$/,''),api);
+  assert.throws(()=>api.checkExitCalendar('Work Modes'),/Enable.*Work Modes.*automatic exits/);
+  assert.doesNotThrow(()=>api.checkExitCalendar('Enabled'));
+});

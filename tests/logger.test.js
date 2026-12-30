@@ -1033,3 +1033,51 @@ test('the prominent daily total retains zero, distinguishes negative days and op
     progress.onclick();assert.deepEqual(results,[{action:'progress'}]);
   }
 });
+
+test('a starter log within the throttle interval immediately updates the next water award',()=>{
+  const c=JSON.parse(source('Examples/starter-config.json')),f=setup(c.loggerMenu,c.metricSettings);
+  f.config.lockouts=c.lockouts;f.config.lateExtensionHours=5;
+  const cache=f.post(null,'config_snapshot'), now=new Date(Date.parse(cache.lastUpdated)+6000);
+  const initial=api.buildModel(cache,null,{},now);
+  const data=api.collectEntries(cache.loggerMenu.items[0],{},initial.metrics);
+  assert.equal(initial.items[0].points,'+2 pts');
+  f.setNow(now.toISOString());
+  const result=runtime.prepareCache({read:()=>cache,write:()=>{}},now,f.post(data));
+  assert.equal(result.cacheOK,1);
+  const updated=api.buildModel(cache,null,{},now);
+  assert.equal(updated.items[0].points,'+1 pt');
+  assert.equal(updated.items[0].complete,true);
+  assert.equal(updated.todayPoints,2);
+});
+test('a late overwrite clears all cached cell representations used by task blocks',()=>{
+  const f=scoredMenu([{id:'only',action:'log',fields:[{metricID:'floss'}]}],{
+    floss:{value:2,recordType:'overwrite',timestampSettings:{writeMode:'due_by'},dates:[['Tuesday','11:00']]}});
+  f.set('floss','10:00'); f.set('floss_points',2);
+  const cache=f.post(null,'config_snapshot');scoredModel(cache);
+  const reply=f.post([['floss']]);
+  assert.equal(reply.metricsByID[0].status,'late_overwritten');
+  runtime.prepareCache({read:()=>cache,write:()=>{}},new Date(cache.lastUpdated),reply);
+  const blocks=vm.createContext({Date,JSON});
+  vm.runInContext(source('lockouts.js').replace(/await main\(\);\s*$/, ''),blocks);
+  const todayValuesByMetricID=blocks.mapMetricStateToValues(cache.metricState.allByID);
+  assert.equal(blocks.evaluateTaskBlock({typeSpecific:{task_block_IDs:['floss']}},{todayValuesByMetricID}).shouldBlock,true);
+  for(const k of ['value','rawValue','displayValue'])assert.equal(cache.metricState.allByID.floss[k],'');
+});
+test('timer feedback refreshes the displayed total as well as the recorded value',()=>{
+  const f=scoredMenu([items[3]],{work_time:{value:1}});f.set('work_time','01:00:00');
+  const cache=f.post(null,'config_snapshot'),now=new Date(cache.lastUpdated);
+  assert.equal(scoredModel(cache,now).items[0].logged,'1h 0m');
+  runtime.prepareCache({read:()=>cache,write:()=>{}},now,f.post([['work_time','00:25:00']]));
+  assert.equal(scoredModel(cache,now).items[0].logged,'1h 25m');
+});
+test('changing deployment waits for running and unconfirmed timers, including old menu timers',async()=>{
+  for(const [file,state] of [['timerStates.json',{work_startTime:'2026-10-05T10:00:00Z'}],
+    ['timerStates.json',{work_pendingSeconds:55}],['loggerTimers.json',{work:{pendingSeconds:73}}]]){
+    const p=phone(), previous=p.files['settings.json'];
+    p.files[file]=state;
+    const next={webAppId:'other',openHabitsSecret:'another'};
+    await assert.rejects(api.refreshMenu(p.store,previous,next,async()=>p.cache),/Stop active timers/);
+    assert.equal(p.writes.length,0);
+    await api.refreshMenu(p.store,previous,previous,async()=>p.cache);
+  }
+});
