@@ -343,7 +343,7 @@ function pageContext() {
     children = [];
     append(...elements) { this.children.push(...elements); }
     replaceChildren(...elements) { this.children = [...elements]; }
-    classList = { add() {} };
+    classList = { add: cls => { this.className = [this.className,cls].filter(Boolean).join(' '); } };
     elements = { namedItem: id => this.inputs().find(i => i.name === id) };
     inputs() { return this.children.flatMap(el => el.children); }
     setCustomValidity(msg) { this.error = msg; }
@@ -993,7 +993,43 @@ test('only earned positive totals and confirmed success banners use success feed
   show('Synced just now.');
   assert.equal(root.children[2].className,'earned');
   assert.deepEqual(root.children[3].children.slice(0,6).map(b=>b.children[2].className),
-    ['reward earned','reward earned','reward','reward','reward','reward']);
+    ['reward earned','reward earned','reward negative','reward negative','reward','reward']);
   show('Sync failed. Check your connection or Settings. Your saved menu is unchanged.');
-  assert.notEqual(root.children[2].className,'earned');
+  assert.equal(root.children[2].className,'problem');
+});
+
+test('menu distinguishes shortcuts, running timers and completions without changing tap targets',()=>{
+  const {root,form,results}=pageContext();
+  const items=[
+    {id:'external',name:'Meditate',action:'shortcut',prompts:[]},
+    {id:'work',name:'Work',action:'timer',running:true,points:'2 pts/hr',prompts:[]},
+    {id:'teeth',name:'Teeth',action:'log',complete:true,points:'2 pts',prompts:[]},
+    {id:'habit',name:'Exercise',action:'log',points:'+2 pts',prompts:[]}
+  ];
+  vm.runInContext('('+api.showPage.toString()+')('+JSON.stringify({ready:true,fresh:true,items})+')',form);
+  const rows=items.map((_,i)=>rowAt(root,i));
+  assert.deepEqual(rows.map(r=>r.className),['row shortcut','row running','row complete','row']);
+  assert.deepEqual(rows.map(r=>r.children[0]['aria-label']),['Run shortcut','Running','Completed',undefined]);
+  assert.equal(rows[1].children.at(-1).textContent,'Stop');
+  assert.equal(rows[2].children[2].className,'reward earned');
+  assert.equal(rows[3].children[2].className,'reward');
+  rows[1].onclick();rows[1].onclick();
+  assert.deepEqual(results,[{id:'work'}]);
+});
+
+test('the prominent daily total retains zero, distinguishes negative days and opens Progress',()=>{
+  for(const todayPoints of [42.5,0,-12.8,undefined]){
+    const {root,form,results}=pageContext();
+    const data={ready:true,fresh:true,items:[],progress:true,todayPoints};
+    vm.runInContext('('+api.showPage.toString()+')('+JSON.stringify(data)+')',form);
+    const progress=root.children[1].children[1];
+    if(todayPoints===undefined)assert.equal(progress.children.length,1);
+    else {
+      const total=progress.children[0];
+      assert.equal(total.className,todayPoints<0?'today-total negative':'today-total');
+      assert.equal(total.children[0].textContent,todayPoints.toLocaleString());
+      assert.equal(total.children[1].textContent,' pts today');
+    }
+    progress.onclick();assert.deepEqual(results,[{action:'progress'}]);
+  }
 });

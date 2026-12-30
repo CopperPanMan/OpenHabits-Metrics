@@ -629,7 +629,7 @@ function showPage(model) {
     const discard = button('Cancel',()=>send('menu'),'link');
     window.scrollTo(0,0);
     if (p.error) {
-      root.replaceChildren(el('h1','Check your entry'),el('p',p.error),edit,discard);
+      root.replaceChildren(el('h1','Check your entry'),el('p',p.error,'problem'),edit,discard);
       return;
     }
     root.replaceChildren(el('h1','Review correction'),
@@ -642,7 +642,7 @@ function showPage(model) {
     }
     root.append(el('p','Selected day  ' + delta(p.targetPointsDelta) + ' points'),
       el('p','Later days  ' + delta(p.pointsDelta-p.targetPointsDelta) + ' points'),
-      el('strong','Total adjustment  ' + delta(p.pointsDelta) + ' points',p.pointsDelta>0?'earned':''));
+      el('strong','Total adjustment  ' + delta(p.pointsDelta) + ' points',p.pointsDelta>0?'earned':p.pointsDelta<0?'negative':''));
     for (const warning of p.warnings) root.append(el('p',warning));
     root.append(button('Confirm correction', () => send(true),'primary'),edit,discard);
   }
@@ -727,7 +727,9 @@ function showPage(model) {
       const caption = el('span','Progress ›');
       if (Number.isFinite(model.todayPoints)) {
         const points = model.todayPoints.toLocaleString(undefined,{maximumFractionDigits:1});
-        open.append(el('span',points+' pts today','today-total'));
+        const total = el('span',undefined,'today-total' + (model.todayPoints < 0 ? ' negative' : ''));
+        total.append(el('strong',points), el('span',' pts today'));
+        open.append(total);
       }
       if (model.week) {
         const bars = el('span',undefined,'week');
@@ -750,9 +752,12 @@ function showPage(model) {
       head.append(title,open);
     }
     root.replaceChildren(el('div', new Date().toLocaleDateString(undefined, {weekday: 'long', month: 'short', day: 'numeric'}), 'date'),head);
-    if (model.banner) root.append(el('p',model.banner,['Synced just now.','Connected. Settings saved and menu refreshed.'].includes(model.banner)?'earned':''));
+    if (model.banner) {
+      const success = ['Synced just now.','Connected. Settings saved and menu refreshed.'].includes(model.banner);
+      root.append(el('p',model.banner,success?'earned':model.banner.startsWith('Sync failed.')?'problem':''));
+    }
     if (model.preview) root.append(el('p', 'Preview menu · Logs go to your live Sheet.'));
-    if (!model.ready) root.append(el('p', model.problem || 'Choose Sync OpenHabits to load your menu. Check OpenHabits settings if you are new here.'));
+    if (!model.ready) root.append(el('p', model.problem || 'Choose Sync OpenHabits to load your menu. Check OpenHabits settings if you are new here.',model.problem?'problem':''));
     else if (!model.fresh) root.append(el('p', 'Status out of date. Choose Sync OpenHabits to refresh completion.'));
     else if (!model.items.length) root.append(el('p', 'No menu items yet. Add one in the editor, then choose Sync OpenHabits.'));
     const list = el('div', undefined, 'list');
@@ -774,8 +779,19 @@ function showPage(model) {
       const suffix = timer ? row.running ? 'Stop' : row.pending ? 'Review' : 'Start' : row.prompts.length ? '›' : '';
       const label = el('span', row.name, 'label');
       if (timer && row.logged) label.append(el('span',row.logged+' logged today','logged'));
-      b.append(el('span', icon, 'icon'), label);
-      if (row.points) b.append(el('span', row.points, row.complete && /^≈?\d/.test(row.points) && !row.points.includes('/') ? 'reward earned' : 'reward'));
+      const mark = el('span',icon,'icon');
+      const state = row.complete ? 'Completed' : row.action === 'shortcut' ? 'Run shortcut' : row.running ? 'Running' : '';
+      if (state) {
+        mark.setAttribute('role','img');
+        mark.setAttribute('aria-label',state);
+      } else mark.setAttribute('aria-hidden','true');
+      b.append(mark,label);
+      if (row.action === 'shortcut') b.classList.add('shortcut');
+      if (row.points) {
+        const earned = row.complete && /^≈?\d/.test(row.points) && !row.points.includes('/');
+        const tone = /^≈?-/.test(row.points) ? ' negative' : earned ? ' earned' : '';
+        b.append(el('span',row.points,'reward'+tone));
+      }
       if (suffix) b.append(el('span', suffix, 'hint'));
       if (row.running) b.classList.add('running');
       if (row.complete) b.classList.add('complete');
@@ -798,8 +814,10 @@ const pageHTML = `<!doctype html><html lang="en"><head>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'">
 <style>
-:root{color-scheme:light dark;--bg:#f2f4f8;--fg:#141e2e;--sub:#526277;--line:#dce3ed;--paper:white;--accent:#0A4C91;--success:#137146}
-@media(prefers-color-scheme:dark){:root{--bg:#0e141e;--fg:#f5f8ff;--sub:#aabbd1;--line:#303e52;--paper:#192434;--accent:#88bfff;--success:#73dfad}}
+:root{color-scheme:light dark;--bg:#f2f4f8;--fg:#141e2e;--sub:#526277;--line:#dce3ed;--paper:white;--accent:#0A4C91;--success:#137146;
+ --pale:#e2efff;--mint:#e1f5eb;--amber:#8b4900;--warm:#fff2d9;--purple:#7041b8;--lilac:#f1eaff;--red:#b43736}
+@media(prefers-color-scheme:dark){:root{--bg:#0e141e;--fg:#f5f8ff;--sub:#aabbd1;--line:#303e52;--paper:#192434;--accent:#88bfff;--success:#73dfad;
+ --pale:#193653;--mint:#103b33;--amber:#ffc26c;--warm:#372b1c;--purple:#ceb1ff;--lilac:#382956;--red:#ff948e}}
 *{box-sizing:border-box} [hidden]{display:none!important} body{margin:0;color:var(--fg);background:var(--bg);font:17px -apple-system,system-ui,sans-serif}
 /* Scriptable floats its close and share controls over the WebView.
    Keep all scrolling content below the host controls, even on subpages. */
@@ -822,29 +840,39 @@ h2{padding:14px;margin:0;background:var(--bg)}p{font-size:15px;line-height:1.4;c
 button{cursor:pointer;min-height:50px;touch-action:manipulation} button:active{opacity:.55}
 .row{display:flex;align-items:center;text-align:left;gap:12px;border-bottom:1px solid var(--line)}
 .row:last-child{border:0}.label{flex:1;overflow-wrap:anywhere}.hint{font-size:15px;color:var(--sub)}
-.icon{color:var(--accent);width:22px;text-align:center;font-weight:650}.complete .label{color:var(--sub)}
-.reward{font-size:14px;color:var(--sub);font-variant-numeric:tabular-nums;text-align:right;max-width:45%;overflow-wrap:anywhere}
-.complete .icon,.earned,.p-change.good{color:var(--success)}
-.complete .reward{opacity:.88}
-.running .hint,.running .icon{color:var(--accent);font-weight:600}
+.list .row{min-height:58px;padding:12px 14px}
+.list .label{font-weight:500;line-height:1.25}
+.icon{display:grid;place-items:center;flex:0 0 34px;height:34px;border-radius:11px;background:var(--pale);color:var(--accent);
+ font-size:19px;line-height:1;font-weight:650;font-variant-emoji:text}
+.shortcut .icon{color:var(--purple);background:var(--lilac)}
+.complete .label{color:var(--sub);font-weight:400}
+.complete .icon{color:var(--success);background:var(--mint)}
+.reward{font-size:15px;color:var(--sub);font-variant-numeric:tabular-nums;text-align:right;max-width:42%;overflow-wrap:anywhere}
+.earned,.p-change.good{color:var(--success)}
+.reward.earned,.reward.negative,.running .hint{font-weight:600}
+.problem,.negative{color:var(--red)}
+.running .icon{color:var(--amber);background:var(--warm)}
+.running .hint{color:var(--amber)}
 form input,textarea,.primary{border-radius:12px;margin-top:7px}form label{display:block;font-size:16px;font-weight:550;margin:16px 0}
 form input,textarea{font-weight:400;font-size:18px;border:1px solid var(--line)}textarea{min-height:100px;resize:vertical}
 .primary{background:var(--accent);color:var(--paper);font-weight:650;margin-bottom:6px}
 .link{background:none;color:var(--accent);font-weight:550}
 .quick{display:flex;gap:4px}.quick button{font-size:14px;padding:0 4px}
 form select{display:block;max-width:100%;width:100%;padding:12px 8px;margin:6px 0;border-radius:10px;border:1px solid var(--line);font:inherit;background:var(--paper);color:var(--fg)}
-.logger-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.logger-head{margin:2px 0 12px}
+.logger-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:2px 0 12px;flex-wrap:wrap}
 .logger-head h1{margin:0}
-.logger-head .link{width:auto;padding:0 2px}
+.logger-head .link{width:auto;padding:0 2px;margin-left:auto}
 .progress-link{display:grid;grid-template-columns:auto auto;align-items:center;justify-items:end;column-gap:7px}
 .progress-link>span:last-child{grid-column:2;white-space:nowrap}
-.today-total{grid-column:1/-1;font-size:14px;color:var(--fg);font-weight:600;font-variant-numeric:tabular-nums}
+.today-total{grid-column:1/-1;font-size:14px;color:var(--sub);font-weight:550;margin-bottom:3px}
+.today-total strong{font-size:23px;letter-spacing:-.65px;line-height:1.1;color:var(--fg);font-weight:700;font-variant-numeric:tabular-nums}
+.today-total.negative strong{color:var(--red)}
 .week{display:flex;gap:2px;height:18px;align-items:end;grid-column:1}
 .week i{position:relative;display:block;width:4px;background:var(--accent);border-radius:2px}
-.week .negative{background:var(--sub)}
-.logged{display:block;color:var(--sub);font-size:13px;margin-top:2px}
-@media(max-width:365px){.week{display:none}.progress-link{font-size:16px}}
+.week .negative{background:var(--red)}
+.logged{display:block;color:var(--sub);font-size:14px;font-weight:400;margin-top:2px}
+@media(max-width:365px){.week{display:none}.progress-link{font-size:16px}.list .row{gap:8px;padding:11px 10px}
+ .icon{flex-basis:32px;height:32px}.reward{font-size:14px}.today-total strong{font-size:21px}}
 @media(max-width:355px){.logger-head h1{font-size:27px}}
 main{overflow-wrap:anywhere}input[type=date],input[type=time]{min-width:0;max-width:100%}
 .progress{--tone:var(--accent);font-variant-numeric:tabular-nums}
@@ -866,8 +894,7 @@ main{overflow-wrap:anywhere}input[type=date],input[type=time]{min-width:0;max-wi
 .p-info{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 9px;min-width:0}
 .p-info strong{font-size:22px;letter-spacing:-.7px;font-weight:650;overflow-wrap:anywhere}
 .p-change{white-space:nowrap}
-.p-change.bad{color:#b9513d}
-@media(prefers-color-scheme:dark){.p-change.bad{color:#ffa18e}}
+.p-change.bad{color:var(--red)}
 .progress .p-hero{background:linear-gradient(115deg,#083566,#0A4C91);color:#fff;--tone:#a6d3ff!important}
 .p-hero .p-arrow,.p-hero .p-change{color:#e5f2ff}
 .p-hero .p-info{display:grid}
