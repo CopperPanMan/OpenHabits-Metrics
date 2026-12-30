@@ -1,6 +1,6 @@
 // Variables used by Scriptable.
 // These must be at the very top of the file. Do not edit.
-// icon-color: teal; icon-glyph: tasks;
+// icon-color: blue; icon-glyph: tasks;
 
 // Foreground menu client. Runtime invokes it only for interactive work.
 // Native Shortcuts owns writes. Foreground reads stay in Scriptable so a
@@ -48,6 +48,8 @@ function isFresh(cache, now) {
   const today = trackingDay(cache?.correctionClock,now);
   const sameDay = today ? trackingDay(cache.correctionClock,new Date(cache.generatedAtISO || stamp)) === today :
     stamp.toDateString() === now.toDateString();
+  if (cache?.virtualDay?.enabled && !(Date.parse(cache.virtualDay.windowStartISO) <= +now &&
+      +now < Date.parse(cache.virtualDay.windowEndISO))) return false;
   return cache?.ok === true && age >= 0 && age <= 5 * 3600000 && sameDay && (!saved || saved === zone);
 }
 
@@ -74,6 +76,58 @@ function recordedTime(entry) {
   return (hours ? hours+'h ' : '') + (hours || minutes ? minutes+'m' : seconds+'s');
 }
 
+// Calculate from the last confirmed tracking day. Do not use virtual task
+// values here: those may combine two physical Sheet columns during travel.
+function pointPreview(item, metrics, menu, statuses, now, complete) {
+  if (menu.showPoints === false || item.action === 'shortcut') return '';
+  const fields = item.action === 'timer' ? [item] : item.fields;
+  let delta = 0, earned = 0, unknown = false, approximate = false;
+  const format = n => Number(n.toFixed(3)).toString();
+  const unit = value => Math.abs(Number(value)) === 1 ? ' pt' : ' pts';
+  for (const field of fields) {
+    const id = field.metricID, m = metrics.get(id), status = statuses?.[id];
+    const score = menu.scores?.[id];
+    // Older deployments only expose rounded reminder rates. Never infer
+    // an overwrite balance for a variable quantity from those rates.
+    const rate = score ? score.rate : status?.points;
+    if (!status || status.found === false) { unknown = true; continue; }
+    if (!Number.isFinite(rate) || (!rate && !score?.earned)) continue;
+    if (!score) approximate = true;
+    const quantity = (m.dataType === 'number' && m.inputMode !== 'completion') || m.dataType === 'duration';
+    const add = m.recordType === 'add' && (m.dataType === 'number' || m.dataType === 'duration');
+    let prior = score?.earned;
+    if (!score && !status.complete) prior = 0;
+    if (!score && status.complete && !quantity) prior = rate;
+    if (!add && Number.isFinite(prior)) earned += prior;
+    const deadline = status.dueProperties?.dueAtISO;
+    if ((score ? score.dueBy : !!deadline) && now > Date.parse(deadline)) {
+      if (score?.dueBy && m.dataType === 'timestamp' && m.recordType === 'overwrite') delta -= prior;
+      continue;
+    }
+    if (m.recordType === 'keep_first' && status.complete) continue;
+
+    let units = 1;
+    if (quantity) {
+      if (field.value === undefined) {
+        if (fields.length !== 1) { unknown = true; continue; }
+        const hourly = m.dataType === 'duration';
+        const value = format(rate * (hourly ? 60 : 1));
+        return value === '0' ? '' : (approximate ? '≈' : '') + value + unit(value) + (hourly ? '/hr' : '/unit');
+      }
+      if (m.dataType === 'duration') {
+        const [h,min,sec] = String(field.value).replace(/^-/, '').split(':').map(Number);
+        units = (String(field.value).startsWith('-') ? -1 : 1) * Math.round((h*3600 + min*60 + sec)/60);
+      } else units = field.value;
+    }
+    if (!add && !Number.isFinite(prior)) { unknown = true; continue; }
+    delta += units * rate - (add ? 0 : prior);
+  }
+  const past = complete && !unknown && format(delta) === '0';
+  const value = format(past ? earned : delta);
+  if (value === '0' || !Number.isFinite(Number(value))) return '';
+  return (approximate ? '≈' : '') + (!past && delta > 0 ? '+' : '') + value + unit(value) + (unknown ? ' + …' : '');
+}
+
 function buildModel(cache, preview, timers, now, previous = {}) {
   const menu = cache?.loggerMenu ?? preview;
   const fresh = isFresh(cache, now);
@@ -90,6 +144,8 @@ function buildModel(cache, preview, timers, now, previous = {}) {
       ['number', 'text', 'timestamp', 'duration'].includes(metric.dataType), 'Invalid metric in menu.');
     result.metrics.set(metric.metricID, metric);
   }
+  const statuses = cache?.reminderState?.byID;
+  const current = fresh && !result.preview;
   const ids = new Set();
   for (const item of menu.items) {
     check(item && typeof item.id === 'string' && item.id && !ids.has(item.id), 'Invalid or duplicate menu ID.');
@@ -110,9 +166,12 @@ function buildModel(cache, preview, timers, now, previous = {}) {
         prompts.push({id: m.metricID, name: field.prompt?.trim() || m.prompt || m.displayName || m.metricID, type: m.dataType});
       }
     }
-    const status = cache?.reminderState?.byID?.[key];
-    const complete = !!primary && !timer && primary.recordType !== 'add' && fresh &&
-      status?.found !== false && status?.complete === true;
+    const required = fields.filter(f => result.metrics.get(f.metricID).recordType !== 'add');
+    const complete = current && required.length > 0 && required.every(({metricID}) => {
+      const status = statuses?.[metricID];
+      return status?.found !== false && status?.complete === true;
+    });
+    const points = current ? pointPreview(item, result.metrics, menu, statuses, now, complete) : '';
     // Runtime owns transitions. Mirror the native template's keys for
     // display only, including the last pre-consolidation menu state.
     const hasNative = timer && (key + '_startTime' in timers || key + '_pendingSeconds' in timers);
@@ -123,8 +182,8 @@ function buildModel(cache, preview, timers, now, previous = {}) {
     const unconfirmed = Number(hasNative ? receipt?.seconds || 0 : previous[key]?.unconfirmed || 0);
     const name = item.name?.trim() || primary?.displayName || item.shortcut || item.id;
     const move = complete && (item.completedLast ?? menu.completedLast ?? false);
-    const logged = timer && fresh && !result.preview ? recordedTime(cache.metricState?.allByID?.[key]) : '';
-    result.items.push({item, name, prompts, complete, move, running, logged, pending, unconfirmed: unconfirmed <= pending ? unconfirmed : 0, ticket: receipt?.ticket || ""});
+    const logged = timer && current ? recordedTime(cache.metricState?.allByID?.[key]) : '';
+    result.items.push({item, name, prompts, points, complete, move, running, logged, pending, unconfirmed: unconfirmed <= pending ? unconfirmed : 0, ticket: receipt?.ticket || ""});
   }
   result.ready = true;
   result.completedLast = result.items.some(row => row.move);
@@ -455,7 +514,7 @@ function showPage(model) {
     const save = el('button', 'Save', 'primary');
     save.type = 'submit';
     f.append(save);
-    if (model.direct) f.append(button('‹ OpenHabits',()=>send({action:'menu'}),'link'));
+    if (model.direct) f.append(button('‹ Back',()=>send({action:'menu'}),'link'));
     f.append(cancel());
     root.replaceChildren(el('h1', row.name), f);
     window.scrollTo(0, 0);
@@ -568,11 +627,11 @@ function showPage(model) {
   function confirmCorrection(p) {
     const delta = n => (n > 0 ? '+' : '') + Number(n.toFixed(4));
     const display = v => v === '' ? 'empty' : String(v);
-    const edit = button('Edit',()=>send('edit'),'link');
+    const edit = button('‹ Back',()=>send('edit'),'link');
     const discard = button('Cancel',()=>send('menu'),'link');
     window.scrollTo(0,0);
     if (p.error) {
-      root.replaceChildren(el('h1','Check your entry'),el('p',p.error),edit,discard);
+      root.replaceChildren(el('h1','Check your entry'),el('p',p.error,'problem'),edit,discard);
       return;
     }
     root.replaceChildren(el('h1','Review correction'),
@@ -585,7 +644,7 @@ function showPage(model) {
     }
     root.append(el('p','Selected day  ' + delta(p.targetPointsDelta) + ' points'),
       el('p','Later days  ' + delta(p.pointsDelta-p.targetPointsDelta) + ' points'),
-      el('strong','Total adjustment  ' + delta(p.pointsDelta) + ' points'));
+      el('strong','Total adjustment  ' + delta(p.pointsDelta) + ' points',p.pointsDelta>0?'earned':p.pointsDelta<0?'negative':''));
     for (const warning of p.warnings) root.append(el('p',warning));
     root.append(button('Confirm correction', () => send(true),'primary'),edit,discard);
   }
@@ -670,7 +729,9 @@ function showPage(model) {
       const caption = el('span','Progress ›');
       if (Number.isFinite(model.todayPoints)) {
         const points = model.todayPoints.toLocaleString(undefined,{maximumFractionDigits:1});
-        open.append(el('span',points+' pts today','today-total'));
+        const total = el('span',undefined,'today-total' + (model.todayPoints < 0 ? ' negative' : ''));
+        total.append(el('strong',points), el('span',' pts today'));
+        open.append(total);
       }
       if (model.week) {
         const bars = el('span',undefined,'week');
@@ -693,9 +754,12 @@ function showPage(model) {
       head.append(title,open);
     }
     root.replaceChildren(el('div', new Date().toLocaleDateString(undefined, {weekday: 'long', month: 'short', day: 'numeric'}), 'date'),head);
-    if (model.banner) root.append(el('p',model.banner));
+    if (model.banner) {
+      const success = ['Synced just now.','Connected. Settings saved and menu refreshed.'].includes(model.banner);
+      root.append(el('p',model.banner,success?'earned':model.banner.startsWith('Sync failed.')?'problem':''));
+    }
     if (model.preview) root.append(el('p', 'Preview menu · Logs go to your live Sheet.'));
-    if (!model.ready) root.append(el('p', model.problem || 'Choose Sync OpenHabits to load your menu. Check OpenHabits settings if you are new here.'));
+    if (!model.ready) root.append(el('p', model.problem || 'Choose Sync OpenHabits to load your menu. Check OpenHabits settings if you are new here.',model.problem?'problem':''));
     else if (!model.fresh) root.append(el('p', 'Status out of date. Choose Sync OpenHabits to refresh completion.'));
     else if (!model.items.length) root.append(el('p', 'No menu items yet. Add one in the editor, then choose Sync OpenHabits.'));
     const list = el('div', undefined, 'list');
@@ -717,7 +781,20 @@ function showPage(model) {
       const suffix = timer ? row.running ? 'Stop' : row.pending ? 'Review' : 'Start' : row.prompts.length ? '›' : '';
       const label = el('span', row.name, 'label');
       if (timer && row.logged) label.append(el('span',row.logged+' logged today','logged'));
-      b.append(el('span', icon, 'icon'), label, el('span', suffix, 'hint'));
+      const mark = el('span',icon,'icon');
+      const state = row.complete ? 'Completed' : row.action === 'shortcut' ? 'Run shortcut' : row.running ? 'Running' : '';
+      if (state) {
+        mark.setAttribute('role','img');
+        mark.setAttribute('aria-label',state);
+      } else mark.setAttribute('aria-hidden','true');
+      b.append(mark,label);
+      if (row.action === 'shortcut') b.classList.add('shortcut');
+      if (row.points) {
+        const earned = row.complete && /^≈?\d/.test(row.points) && !row.points.includes('/');
+        const tone = /^≈?-/.test(row.points) ? ' negative' : earned ? ' earned' : '';
+        b.append(el('span',row.points,'reward'+tone));
+      }
+      if (suffix) b.append(el('span', suffix, 'hint'));
       if (row.running) b.classList.add('running');
       if (row.complete) b.classList.add('complete');
       list.append(b);
@@ -739,12 +816,14 @@ const pageHTML = `<!doctype html><html lang="en"><head>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'">
 <style>
-:root{color-scheme:light dark;--bg:#f2f5f5;--fg:#152628;--sub:#54666b;--line:#dce5e4;--paper:white;--accent:#007567}
-@media(prefers-color-scheme:dark){:root{--bg:#101719;--fg:#f5fafa;--sub:#a4b6ba;--line:#334144;--paper:#1c272b;--accent:#67ddc6}}
+:root{color-scheme:light dark;--bg:#f2f4f8;--fg:#141e2e;--sub:#526277;--line:#dce3ed;--paper:white;--accent:#0A4C91;--success:#137146;
+ --pale:#e2efff;--mint:#e1f5eb;--amber:#8b4900;--warm:#fff2d9;--purple:#7041b8;--lilac:#f1eaff;--red:#b43736}
+@media(prefers-color-scheme:dark){:root{--bg:#0e141e;--fg:#f5f8ff;--sub:#aabbd1;--line:#303e52;--paper:#192434;--accent:#88bfff;--success:#73dfad;
+ --pale:#193653;--mint:#103b33;--amber:#ffc26c;--warm:#372b1c;--purple:#ceb1ff;--lilac:#382956;--red:#ff948e}}
 *{box-sizing:border-box} [hidden]{display:none!important} body{margin:0;color:var(--fg);background:var(--bg);font:17px -apple-system,system-ui,sans-serif}
 /* Scriptable floats its close and share controls over the WebView.
    Keep all scrolling content below the host controls, even on subpages. */
-:root{--top:max(76px,calc(env(safe-area-inset-top,0px) + 16px))}
+:root{--top:max(72px,calc(env(safe-area-inset-top,0px) + 12px))}
 body{padding-top:var(--top)}
 html{scroll-padding-top:var(--top)}
 body::before{content:"";position:fixed;inset:0 0 auto;height:var(--top);background:var(--bg);z-index:10}
@@ -763,26 +842,39 @@ h2{padding:14px;margin:0;background:var(--bg)}p{font-size:15px;line-height:1.4;c
 button{cursor:pointer;min-height:50px;touch-action:manipulation} button:active{opacity:.55}
 .row{display:flex;align-items:center;text-align:left;gap:12px;border-bottom:1px solid var(--line)}
 .row:last-child{border:0}.label{flex:1;overflow-wrap:anywhere}.hint{font-size:15px;color:var(--sub)}
-.icon{color:var(--accent);width:22px;text-align:center;font-weight:650}.complete .label{color:var(--sub)}
-.running .hint,.running .icon{color:var(--accent);font-weight:600}
+.list .row{min-height:58px;padding:12px 14px}
+.list .label{font-weight:500;line-height:1.25}
+.icon{display:grid;place-items:center;flex:0 0 34px;height:34px;border-radius:11px;background:var(--pale);color:var(--accent);
+ font-size:19px;line-height:1;font-weight:650;font-variant-emoji:text}
+.shortcut .icon{color:var(--purple);background:var(--lilac)}
+.complete .label{color:var(--sub);font-weight:400}
+.complete .icon{color:var(--success);background:var(--mint)}
+.reward{font-size:15px;color:var(--sub);font-variant-numeric:tabular-nums;text-align:right;max-width:42%;overflow-wrap:anywhere}
+.earned,.p-change.good{color:var(--success)}
+.reward.earned,.reward.negative,.running .hint{font-weight:600}
+.problem,.negative{color:var(--red)}
+.running .icon{color:var(--amber);background:var(--warm)}
+.running .hint{color:var(--amber)}
 form input,textarea,.primary{border-radius:12px;margin-top:7px}form label{display:block;font-size:16px;font-weight:550;margin:16px 0}
 form input,textarea{font-weight:400;font-size:18px;border:1px solid var(--line)}textarea{min-height:100px;resize:vertical}
 .primary{background:var(--accent);color:var(--paper);font-weight:650;margin-bottom:6px}
 .link{background:none;color:var(--accent);font-weight:550}
 .quick{display:flex;gap:4px}.quick button{font-size:14px;padding:0 4px}
 form select{display:block;max-width:100%;width:100%;padding:12px 8px;margin:6px 0;border-radius:10px;border:1px solid var(--line);font:inherit;background:var(--paper);color:var(--fg)}
-.logger-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.logger-head{margin:2px 0 12px}
+.logger-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:2px 0 12px;flex-wrap:wrap}
 .logger-head h1{margin:0}
-.logger-head .link{width:auto;padding:0 2px}
+.logger-head .link{width:auto;padding:0 2px;margin-left:auto}
 .progress-link{display:grid;grid-template-columns:auto auto;align-items:center;justify-items:end;column-gap:7px}
 .progress-link>span:last-child{grid-column:2;white-space:nowrap}
-.today-total{grid-column:1/-1;font-size:14px;color:var(--fg);font-weight:600;font-variant-numeric:tabular-nums}
+.today-total{grid-column:1/-1;font-size:14px;color:var(--sub);font-weight:550;margin-bottom:3px}
+.today-total strong{font-size:23px;letter-spacing:-.65px;line-height:1.1;color:var(--fg);font-weight:700;font-variant-numeric:tabular-nums}
+.today-total.negative strong{color:var(--red)}
 .week{display:flex;gap:2px;height:18px;align-items:end;grid-column:1}
 .week i{position:relative;display:block;width:4px;background:var(--accent);border-radius:2px}
-.week .negative{background:var(--sub)}
-.logged{display:block;color:var(--sub);font-size:13px;margin-top:2px}
-@media(max-width:365px){.week{display:none}.progress-link{font-size:16px}}
+.week .negative{background:var(--red)}
+.logged{display:block;color:var(--sub);font-size:14px;font-weight:400;margin-top:2px}
+@media(max-width:365px){.week{display:none}.progress-link{font-size:16px}.list .row{gap:8px;padding:11px 10px}
+ .icon{flex-basis:32px;height:32px}.reward{font-size:14px}.today-total strong{font-size:21px}}
 @media(max-width:355px){.logger-head h1{font-size:27px}}
 main{overflow-wrap:anywhere}input[type=date],input[type=time]{min-width:0;max-width:100%}
 .progress{--tone:var(--accent);font-variant-numeric:tabular-nums}
@@ -804,10 +896,9 @@ main{overflow-wrap:anywhere}input[type=date],input[type=time]{min-width:0;max-wi
 .p-info{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 9px;min-width:0}
 .p-info strong{font-size:22px;letter-spacing:-.7px;font-weight:650;overflow-wrap:anywhere}
 .p-change{white-space:nowrap}
-.p-change.good{color:var(--accent)}.p-change.bad{color:#b9513d}
-@media(prefers-color-scheme:dark){.p-change.bad{color:#ffa18e}}
-.progress .p-hero{background:linear-gradient(115deg,#065851,#067765);color:#fff;--tone:#94f8df!important}
-.p-hero .p-arrow,.p-hero .p-change{color:#e4fff6}
+.p-change.bad{color:var(--red)}
+.progress .p-hero{background:linear-gradient(115deg,#083566,#0A4C91);color:#fff;--tone:#a6d3ff!important}
+.p-hero .p-arrow,.p-hero .p-change{color:#e5f2ff}
 .p-hero .p-info{display:grid}
 .p-hero strong,.p-total{font-size:36px;letter-spacing:-1.6px}
 .p-hero .p-symbol{font-size:24px}.p-hero .p-spark{height:62px;flex-basis:44%}
@@ -924,7 +1015,35 @@ async function readServer(settings,key,data) {
   return request.loadJSON();
 }
 
+function guardTimerSwitch(store, previous, candidate) {
+  if (!candidate || !previous?.webAppId || previous.webAppId === candidate.webAppId) return;
+  const timers = store.read(TIMER_FILE) || {};
+  const legacy = store.read(OLD_MENU_TIMERS) || {};
+  const running = value => !!value && value !== "null";
+  const busy = Object.keys(timers).some(k =>
+    (k.endsWith("_startTime") && running(timers[k])) ||
+    (k.endsWith("_pendingSeconds") && Number(timers[k]) >= 1)) ||
+    Object.entries(legacy).some(([id,row]) =>
+      !(id+"_startTime" in timers || id+"_pendingSeconds" in timers) &&
+      (running(row?.started) || Number(row?.pendingSeconds) >= 1));
+  if (busy) throw Error("Stop active timers and review pending time before changing deployments.");
+}
+
+function checkExitCalendar(name) {
+  if (typeof FileManager === "undefined") return;
+  const fm = FileManager.iCloud();
+  const root = fm.bookmarkedPath("Shortcuts");
+  const path = fm.joinPath(root, "OpenHabits/Calendar Alarms/settings.json");
+  if (!fm.fileExists(path)) return;
+  if (fm.isFileDownloaded && !fm.isFileDownloaded(path))
+    throw Error("Download Calendar Alarms settings in Files to check automatic exits.");
+  const settings = JSON.parse(fm.readString(path));
+  if (settings.disabledCalendars?.some(title => String(title).trim() === name))
+    throw Error("Enable “" + name + "” in Calendar Alarms settings for automatic exits.");
+}
+
 async function refreshMenu(store,previous,candidate,request=readServer) {
+  guardTimerSwitch(store,previous,candidate);
   const cache = await request(candidate || previous,'config_snapshot');
   check(cache?.ok === true && cache.schemaVersion === 'lockouts_cache_v1' &&
     Number.isFinite(Date.parse(cache.generatedAtISO)) && Number.isFinite(Date.parse(cache.lastUpdated)) &&
@@ -936,9 +1055,14 @@ async function refreshMenu(store,previous,candidate,request=readServer) {
   check(previous?.webAppId === current?.webAppId && previous?.openHabitsSecret === current?.openHabitsSecret,
     'Settings changed. Try again.');
   let old;
-  try { old = store.read('lockoutCache.json'); } catch (_) { /* Sync can repair a damaged cache. */ }
+  try { old = store.read('lockoutCache.json'); } catch (error) {
+    if (error.name !== 'SyntaxError') throw error;
+  }
+  guardTimerSwitch(store,previous,candidate);
   if (!candidate || candidate.webAppId === previous?.webAppId) {
-    check(!(Date.parse(old?.lastUpdated) > Date.parse(cache.lastUpdated)), 'A newer snapshot is already on this phone.');
+    const next = Date.parse(cache.generatedAtISO);
+    check(!(Date.parse(old?.generatedAtISO || old?.lastUpdated) > next || Date.parse(old?.lastRecordingISO) > next),
+      'A newer snapshot is already on this phone.');
   }
   if (candidate) store.write('settings.json',candidate);
   try { store.write('lockoutCache.json',cache); }
@@ -952,6 +1076,7 @@ async function refreshMenu(store,previous,candidate,request=readServer) {
       if (matches.length!==1 || !matches[0].allowsContentModifications)
         return ' App protection needs one writable calendar named “'+name+'”.';
     } catch (_) {return ' Check calendar access for Scriptable in Settings.';}
+    try { checkExitCalendar(name); } catch (error) {return ' '+error.message;}
   }
   return '';
 }
@@ -1111,7 +1236,7 @@ function progressPage(data,token,stats) {
     if (v===null)return el('span','p-change','');
     if(!v)return el('span','p-change','No change');
     const lower=pins().find(p=>p.metricID===row.id)?.lowerBetter;
-    const color=row.id===null?'':(v>0)!==!!lower?' good':' bad';
+    const color=(v>0)!==!!lower?' good':' bad';
     return el('span','p-change'+color,(v>0?'↑ ':'↓ ')+fmt(row,Math.abs(v)));
   }
   function series(row,m,large,select) {
@@ -1204,7 +1329,7 @@ function progressPage(data,token,stats) {
     if(closed)return;
     const pane=el('div','progress');
     const prev=()=>{if(state.id!==null || state.total || state.all){state.id=null;state.total=false;state.all=false;draw(true);}else leave('menu');};
-    const back=btn(state.id!==null||state.total||state.all?'‹  Progress':'‹  OpenHabits',prev);
+    const back=btn('‹ Back',prev);
     const nav=el('div','p-flex p-nav');
     nav.append(back);
     if(state.id!==null || state.total || state.all)nav.append(btn('OpenHabits',()=>leave('menu')));
@@ -1371,10 +1496,11 @@ async function launch(raw, tap) {
           const candidate = candidateSettings(previous,input);
           env.calendarWarning = await refreshMenu(env.store,previous,candidate);
           return true;
-        } catch (_) {
+        } catch (error) {
           setup.id=input.id;
           setup.saved=!!previous?.openHabitsSecret && input.id===previous.webAppId;
-          setup.message='Could not verify this connection. Check the Web App ID, secret and network. Previous settings were kept.';
+          setup.message=/^Stop active timers/.test(error.message) ? error.message :
+            'Could not verify this connection. Check the Web App ID, secret and network. Previous settings were kept.';
         }
       }
       return false;
@@ -1384,7 +1510,7 @@ async function launch(raw, tap) {
     },
     async choose(model, direct) {
       const items = (direct ? [direct] : model.items).map(row => ({
-        id: row.item.id, action: row.item.action, name: row.name, prompts: row.prompts, move: row.move,
+        id: row.item.id, action: row.item.action, name: row.name, prompts: row.prompts, points: row.points, move: row.move,
         complete: row.complete, running: row.running, logged: row.logged, pending: row.pending, pendingLabel: duration(row.pending || 0),
         previousLabel: row.unconfirmed ? duration(row.unconfirmed) : null
       }));

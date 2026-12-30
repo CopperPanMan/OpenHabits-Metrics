@@ -256,3 +256,38 @@ test('folder metadata validates and reconciles without adding organization rows 
   const plan = c.openHabitsPlanReconciliation_(config, [['water', 'Water', 2]]);
   assert.equal(plan.missing.length, 0);
 });
+
+test('each copy registers its own container even with auto-open off, without rewriting explicit IDs', () => {
+  const c = load();
+  const props = new Map([['OPENHABITS_BOUND_SPREADSHEET_ID','old-copy'], ['OPENHABITS_SECRET','unrelated']]);
+  let active = {getId: () => 'copy-id'}, invalidations = 0, writes = 0;
+  c.PropertiesService = {
+    getScriptProperties: () => ({getProperty:k=>props.get(k),setProperty(k,v){writes++; props.set(k,v);}}),
+    getUserProperties: () => ({getProperty:()=> 'false'})
+  };
+  c.CacheService = {getScriptCache:()=>({remove:k=>{assert.equal(k,c.OPENHABITS_CONFIG_CACHE_KEY);invalidations++;}})};
+  const ui = {createMenu(){return this;},addItem(){return this;},addToUi(){}};
+  c.SpreadsheetApp = {getUi:()=>ui,getActiveSpreadsheet:()=>active,openById:id=>id};
+  c.getCodeBackedAppConfig = () => ({scriptProperties:{spreadsheetId:'spreadSheetID'}});
+  c.onOpen(); c.onOpen();
+  assert.equal(writes,1);assert.equal(invalidations,1);
+  assert.equal(props.get('OPENHABITS_SECRET'),'unrelated');
+  active = null;
+  assert.equal(c.openHabitsSpreadsheet_(),'copy-id');
+  props.set('spreadsheetId','old-manual');
+  assert.equal(c.openHabitsSpreadsheet_(),'old-manual');
+  props.set('spreadSheetID','manual');
+  c.openHabitsRegisterBoundSheet_();
+  assert.equal(c.openHabitsSpreadsheet_(),'manual');
+  assert.equal(writes,1);
+});
+
+test('opening the sidebar also binds a sheet if a restricted onOpen could not', () => {
+  const c=load(), saved={};
+  c.PropertiesService={getScriptProperties:()=>({getProperty:k=>saved[k],setProperty:(k,v)=>saved[k]=v})};
+  c.SpreadsheetApp={getActiveSpreadsheet:()=>({getId:()=>'manual-open'}),getUi:()=>({showSidebar(){}})};
+  c.CacheService={getScriptCache:()=>({remove(){}})};
+  c.HtmlService={createTemplateFromFile:()=>({evaluate:()=>({setTitle(){}})})};
+  c.openHabitsShowLauncher();
+  assert.deepEqual(saved,{OPENHABITS_BOUND_SPREADSHEET_ID:'manual-open'});
+});

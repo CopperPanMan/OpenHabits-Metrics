@@ -49,3 +49,38 @@ test('starter logger inputs and point units agree with the server', () => {
   assert.equal(c.validateMetricValueForRecord_('duration', '00:30:00').ok, true);
   assert.equal(c.calculatePointsDelta_('time_working', 'duration', '00:30:00', null, 1), 3);
 });
+
+test('fresh starter connects a headless web app and records both demos with no manual ID', () => {
+  const {createFixture}=require('./helpers/apps_script_fixture');
+  const f=createFixture({metrics:config.metricSettings,days:0,config,bound:true,timezone:'America/New_York'});
+  const c=f.context;
+  for (const name of ['SetupV2.gs','Lockouts.gs','RecordingCorrections.gs'])
+    vm.runInContext(fs.readFileSync(path.join(root,name),'utf8'),c,{filename:name});
+  const rows=Array.from(c.openHabitsCollectRequiredRows_(config),r=>[r.id,r.name||r.id]);
+  f.grid.splice(0,f.grid.length,['Metric ID','Metric'],...rows);
+  const props=new Map([['OPENHABITS_SECRET','test-secret']]);
+  const configSheet={getLastRow:()=>7,getRange:k=>({getValue:()=>({
+    B2:2,B3:2,B4:'2026-10-01T12:00:00Z',B5:JSON.stringify(config)
+  })[k]})};
+  const container={getId:()=>'my-copy',getSheetByName:n=>n==='_OpenHabits Config'?configSheet:f.sheet};
+  c.PropertiesService={getScriptProperties:()=>({getProperty:k=>props.get(k),setProperty:(k,v)=>props.set(k,v)})};
+  c.CacheService={getScriptCache:()=>({get:()=>null,put(){},remove(){}})};
+  c.LockService={getScriptLock:()=>({waitLock(){},releaseLock(){}})};
+  c.SpreadsheetApp.flush=()=>{};
+  c.SpreadsheetApp.openById=id=>{assert.equal(id,'my-copy');return container;};
+  c.SpreadsheetApp.getActiveSpreadsheet=()=>container;
+  c.openHabitsRegisterBoundSheet_();
+  c.SpreadsheetApp.getActiveSpreadsheet=()=>null;
+  const snapshot=f.post(undefined,'config_snapshot',{clientNow:'Tue, 06 Oct 2026 08:00:00 -0400'});
+  assert.equal(snapshot.ok,true);
+  assert.deepEqual(snapshot.loggerMenu.items.map(x=>x.id),['water','work']);
+  // First sync creates the date header on a blank copy, but no metric entries.
+  assert.deepEqual(f.counts.writes.map(({row,col,nr,nc})=>[row,col,nr,nc]),[[1,3,1,1]]);
+  assert.equal(f.counts.writes[0].values[0][0].toISOString(),'2026-10-06T12:00:00.000Z');
+  const water=[['glass_of_water',1],['last_drank']];
+  assert.equal(f.post(water).todayPoints,2);
+  assert.equal(f.post(water).todayPoints,3);
+  assert.equal(f.post([['time_working','00:10:00']]).todayPoints,4);
+  assert.equal(f.post([['time_working','00:20:00']]).todayPoints,6);
+  assert.equal(f.grid.find(r=>r[0]==='time_working').at(-1),'00:30:00');
+});

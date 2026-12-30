@@ -25,9 +25,32 @@ for (const [name, source] of Object.entries(sources)) {
   changed.push({path, previous, source});
 }
 // Validate the whole bundle before replacing any managed file. Retain local edits.
-for (const {path, previous, source} of changed) {
-  if (previous) fs.writeString(path + "." + Date.now() + ".bak", previous);
-  fs.writeString(path, source);
+const backupStamp = Date.now();
+for (const {path,previous} of changed) {
+  if (!fs.fileExists(path)) continue;
+  const backup = path + "." + backupStamp + ".bak";
+  if (fs.fileExists(backup)) throw Error("An OpenHabits upgrade is already in progress.");
+  fs.writeString(backup,previous);
+  if (fs.readString(backup) !== previous) throw Error("Could not verify an OpenHabits backup.");
+}
+const applied = [];
+try {
+  for (const file of changed) {
+    if (read(file.path) !== file.previous) throw Error("OpenHabits changed during installation. Please retry.");
+    applied.push({...file, existed:fs.fileExists(file.path)});
+    fs.writeString(file.path,file.source);
+    if (fs.readString(file.path) !== file.source) throw Error("OpenHabits script verification failed.");
+  }
+} catch (error) {
+  let incomplete = false;
+  for (const file of applied.reverse()) {
+    try {
+      if (file.existed) fs.writeString(file.path,file.previous);
+      else if (fs.fileExists(file.path)) fs.remove(file.path);
+    } catch (_) { incomplete = true; }
+  }
+  if (incomplete) throw Error("Could not restore every script. Check the OpenHabits backups in Scriptable.");
+  throw error;
 }
 Script.setShortcutOutput({needsSetup:!settings.webAppId || !settings.openHabitsSecret,
   webAppId:settings.webAppId || ""});

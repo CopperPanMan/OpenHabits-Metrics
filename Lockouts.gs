@@ -1440,6 +1440,7 @@ function lockouts_handleConfigSnapshot_(payload, ctx) {
   }
 
   var reminderStateByID = lockouts_buildReminderStateByID_(allMetricIDs, {
+    loggerStreaks: context.loggerStreaks,
     now: now,
     trackingSheet: trackingSheet,
     todayCol: todayCol
@@ -1889,6 +1890,7 @@ function lockouts_handleMetricState_(payload, ctx) {
       nowISO: nowISO,
       todayCol: todayCol,
       dataColumn: dataColumn,
+      loggerStreaks: context.loggerStreaks,
       useYesterdayStreakForIncompleteToday: true
     });
 
@@ -2008,6 +2010,8 @@ function lockouts_buildMetricPromptFieldsFromRow_(metricID, rowValues, headerVal
 
   var todayIndex = Math.max(0, todayCol - dataColumn);
   var streakParts = lockouts_calculateStreakPartsFromRow_(rowValues, headerValues, todayIndex, setting, extensionHours);
+  // Reuse this history pass for the optional logger without changing reminder rounding.
+  if (opts.loggerStreaks) opts.loggerStreaks[metricID] = streakParts.streakBeforeLog;
   var currMultiplier = lockouts_roundToOneDecimal_(getMultiplier_(metricID, streakParts.streakBeforeLog));
 
   var timezoneContext = resolveMetricTimezoneContext_(setting);

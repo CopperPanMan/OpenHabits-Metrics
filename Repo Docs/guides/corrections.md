@@ -7,7 +7,7 @@ Use this when a habit happened earlier, an entry was wrong or a daily value shou
 1. Run **OpenHabits → Log Retroactively**. Choose **Earlier today**, **Yesterday** or another date. Use the timezone shown on screen.
 2. Select a menu item or individual metric. A group lets you review all its values together. Hidden items remain available. For a timer, enter the elapsed duration. This leaves running timers and pending intervals untouched.
 3. Choose an operation and enter the values. For timestamps, enter when the activity actually happened. Enter the actual calendar date for any group containing a timestamp. With a 5 a.m. cutoff, Tuesday at 1 a.m. counts toward Monday for the entire group. The preview shows both dates. For daily totals and erasures choose the tracking day directly. If a group includes a missed deadline, the preview explains which metric blocked it and saves nothing. To record the actual time on its own, select the timestamp under **All metrics**.
-4. **Preview changes**. Review the old and new values, current streaks and the point adjustments for the selected day and later days. **Confirm correction** saves the entire group. **Edit** restores the form with your entries and requires another preview. **Cancel** returns to the logger. The system close button exits. All three leave your Sheet unchanged.
+4. **Preview changes**. Review the old and new values, current streaks and the point adjustments for the selected day and later days. **Confirm correction** saves the entire group. **‹ Back** restores the form with your entries and requires another preview. **Cancel** returns to the logger. The system close button exits. All three leave your Sheet unchanged.
 
 | Change | Effect |
 | --- | --- |

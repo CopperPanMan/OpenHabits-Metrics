@@ -2,7 +2,7 @@
 
 The logger shows today’s points and recorded time next to timers when the synced values are current. Running time is included after it is saved. The small chart next to **Progress** uses the last seven completed days from the local dashboard cache. It appears after opening Progress for this tracking day. Opening the logger itself makes no history request.
 
-Open **OpenHabits → Progress**. The dashboard shows total points and a few metrics. Tap **7D**, **14D** or **30D** to compare the last completed tracking days with the preceding period of the same length. The date range ends yesterday according to your Sheet's timezone and carryover setting. Today's unfinished day is excluded from both periods.
+Open **OpenHabits → Progress**. Tap **‹ Back** on a chart to return to Progress or on the dashboard to return to the logger. The dashboard shows total points and a few metrics. Tap **7D**, **14D** or **30D** to compare the last completed tracking days with the preceding period of the same length. The date range ends yesterday according to your Sheet's timezone and carryover setting. Today's unfinished day is excluded from both periods.
 
 Tap a card to inspect a day, drag across the graph or use the arrows. Compare the number of logged days in each period. For sums and durations, the average per logged day helps distinguish a change in frequency from a change in amount. The selected date shows the daily value and its recorded points when available. **All metrics** includes metrics without a visible logger item. Use the back link to return to logging.
 

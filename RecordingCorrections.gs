@@ -217,7 +217,21 @@ function correctionPlan_(request, now) {
     var streak = read(metric.streaks && metric.streaks.streaksID);
     correctionCheck_(points || !Number(metric.points && metric.points.value),
       'Historical scoring requires a points row for ' + id + '.');
-    var old = values[target];
+    // Sheets may return a duration as a Date. Read elapsed hours from the
+    // displayed row and keep the original cells for rollback and comparison.
+    function durationAt(i) {
+      var v = values[i];
+      if (metric.dataType !== 'duration' || Object.prototype.toString.call(v) !== '[object Date]') return v;
+      var row = rows[id];
+      if (!row.elapsed) {
+        row.elapsed = sheet.getRange(row.index, start, 1, width).getDisplayValues()[0];
+        if (insert) row.elapsed.splice(target, 0, '');
+      }
+      var seconds = parseStoredDurationForAdd_(row.elapsed[i]);
+      correctionCheck_(seconds !== null, 'Check duration formatting for ' + id + '. Use [h]:mm:ss.');
+      return secondsToDurationString_(seconds);
+    }
+    var old = durationAt(target);
     correctionCheck_(operation !== 'remove' || isCompletedCellValue_(old),
       'No daily value to remove for ' + id + '. Choose an individual metric.');
     var before = streak ? correctionStreaks_(metric, days, values, streak, target, today).active : null;
@@ -233,7 +247,7 @@ function correctionPlan_(request, now) {
       var complete = isCompletedCellValue_(values[i]);
       if (streak) streak[i] = runs.days[i].pending ? '' : runs.days[i].after;
       if (!points) continue;
-      var value = values[i];
+      var value = durationAt(i);
       if (complete && metric.dataType === 'duration') {
         var seconds = parseStoredDurationForAdd_(value);
         correctionCheck_(seconds !== null, 'Invalid stored duration for ' + id + '.');
