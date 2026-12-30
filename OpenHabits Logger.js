@@ -1,6 +1,6 @@
 // Variables used by Scriptable.
 // These must be at the very top of the file. Do not edit.
-// icon-color: teal; icon-glyph: tasks;
+// icon-color: blue; icon-glyph: tasks;
 
 // Foreground menu client. Runtime invokes it only for interactive work.
 // Native Shortcuts owns writes. Foreground reads stay in Scriptable so a
@@ -798,8 +798,8 @@ const pageHTML = `<!doctype html><html lang="en"><head>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'">
 <style>
-:root{color-scheme:light dark;--bg:#f2f5f5;--fg:#152628;--sub:#54666b;--line:#dce5e4;--paper:white;--accent:#007567}
-@media(prefers-color-scheme:dark){:root{--bg:#101719;--fg:#f5fafa;--sub:#a4b6ba;--line:#334144;--paper:#1c272b;--accent:#67ddc6}}
+:root{color-scheme:light dark;--bg:#f2f4f8;--fg:#141e2e;--sub:#526277;--line:#dce3ed;--paper:white;--accent:#0A4C91}
+@media(prefers-color-scheme:dark){:root{--bg:#0e141e;--fg:#f5f8ff;--sub:#aabbd1;--line:#303e52;--paper:#192434;--accent:#88bfff}}
 *{box-sizing:border-box} [hidden]{display:none!important} body{margin:0;color:var(--fg);background:var(--bg);font:17px -apple-system,system-ui,sans-serif}
 /* Scriptable floats its close and share controls over the WebView.
    Keep all scrolling content below the host controls, even on subpages. */
@@ -867,8 +867,8 @@ main{overflow-wrap:anywhere}input[type=date],input[type=time]{min-width:0;max-wi
 .p-change{white-space:nowrap}
 .p-change.good{color:var(--accent)}.p-change.bad{color:#b9513d}
 @media(prefers-color-scheme:dark){.p-change.bad{color:#ffa18e}}
-.progress .p-hero{background:linear-gradient(115deg,#065851,#067765);color:#fff;--tone:#94f8df!important}
-.p-hero .p-arrow,.p-hero .p-change{color:#e4fff6}
+.progress .p-hero{background:linear-gradient(115deg,#083566,#0A4C91);color:#fff;--tone:#a6d3ff!important}
+.p-hero .p-arrow,.p-hero .p-change{color:#e5f2ff}
 .p-hero .p-info{display:grid}
 .p-hero strong,.p-total{font-size:36px;letter-spacing:-1.6px}
 .p-hero .p-symbol{font-size:24px}.p-hero .p-spark{height:62px;flex-basis:44%}
