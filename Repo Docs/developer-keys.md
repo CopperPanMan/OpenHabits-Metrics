@@ -35,10 +35,15 @@ Use `log`, `correct` or `remove`. For removal, supply ID-only tuples. The date i
 | `current_metric_status` | Return an ordered array of completion booleans | `["metricA","metricB"]` |
 | `app_closer` | Evaluate blocking rules; read-only on Sheets | `null`, or preset string such as `"workday"` |
 | `app_closer_v2` | Alias of `app_closer` | Same as above |
+| `progress_snapshot` | Read up to 60 completed tracking days for the [Progress dashboard](guides/progress.md) | `null` |
 | `config_snapshot` | Return local lockout config, metric/cache state, and reminder records | `null` |
 | `metric_state` | Return completion, value, schedule, points, and streak state for selected metrics | `"metricID"`, `["metricA","metricB"]`, or `{"metricIDs":["metricA"]}` |
 
 Old personal helper keys and server `start_timer`/`stop_timer` metric types are not supported by the current dispatcher. Timer clients submit elapsed values to a duration metric; see [schema migration](metric-schema-migration.md).
+
+A successful `progress_snapshot` returns version 1, `generatedAtISO`, `timezone`, 60 chronological `days`, daily `totals`, `metrics` and optional dashboard `pins`. Each metric has `id`, `name`, `kind`, daily `values` and optional `points`. Arrays align with `days`. Values are duration seconds, numbers or presence flags (1 for logged). Missing cells use JSON null. A null pins list enables automatic suggestions. To customize, set `loggerMenu.progress.pins` to an ordered list of objects with a configured `metricID` and optional Boolean `lowerBetter`.
+
+Timestamp corrections can send `calendarDate` and `time` (HH:MM) in the tracking timezone. Preview returns `actual` and the resolved tracking `day`. Existing clients sending `day` retain tracking-day semantics. Use `day` for erasure and for groups without timestamps.
 
 The optional [Logger Menu](guides/logger.md) adds `loggerMenu` to a successful `config_snapshot` when enabled. This versioned field includes ordered items, metric input metadata and the completion-order setting. Without the feature the response is unchanged. [Shortcut inputs](guides/build-your-own-shortcuts.md) are handled on the phone and do not add API keys.
 

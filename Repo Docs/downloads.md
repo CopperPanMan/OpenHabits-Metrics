@@ -3,6 +3,7 @@
 - [Starter Google Sheet and setup](setup.md#1-copy-the-starter-sheet)
 - [Starter configuration with a grouped water entry and work timer](../Examples/starter-config.json)
 - [Build and import OpenHabits on a Mac](shortcut-actions/OpenHabits.md)
+- [Optional Logger Template for individual Home Screen icons](shortcut-actions/Logger%20Template.md)
 - [Optional Toggle Timer Template for individual Home Screen icons](shortcut-actions/Toggle%20Timer%20Template.md)
 - [Optional app protection shortcuts](setup.md#3-install-the-iphone-shortcuts)
 

@@ -371,7 +371,12 @@ function onOpen() {
     .addItem('Open OpenHabits', 'openHabitsShowLauncher');
   if (typeof openHabitsCorrectSelection === 'function') menu.addItem('Correct Recording', 'openHabitsCorrectSelection');
   menu.addToUi();
-  if (openHabitsShouldAutoOpen_()) openHabitsShowLauncher();
+  // A restricted simple trigger can add a menu but lack the permission to
+  // show a sidebar. Keep the manual action available for authorization.
+  if (openHabitsShouldAutoOpen_()) {
+    try { openHabitsShowLauncher(); }
+    catch (error) { console.warn('OpenHabits sidebar unavailable on open. Use OpenHabits → Open OpenHabits.'); }
+  }
 }
 
 function openHabitsInclude_(filename) { return HtmlService.createHtmlOutputFromFile(filename).getContent(); }
@@ -422,6 +427,17 @@ function openHabitsLoggerSnapshot_(config) {
   });
   var byID = Object.create(null);
   metrics.forEach(function (m) { byID[m.metricID] = m; });
+  if (menu.progress !== undefined) {
+    var pinned = Object.create(null);
+    if (!menu.progress || !Array.isArray(menu.progress.pins)) throw new Error('Progress requires a list of pinned metrics.');
+    menu.progress.pins.forEach(function(pin) {
+      if (!pin || typeof pin.metricID !== 'string' || !byID[pin.metricID] || pinned[pin.metricID] ||
+          (pin.lowerBetter !== undefined && typeof pin.lowerBetter !== 'boolean')) {
+        throw new Error('Choose each configured Progress metric once and check its comparison direction.');
+      }
+      pinned[pin.metricID] = true;
+    });
+  }
   var ids = Object.create(null);
   var items = menu.items.map(function (item, index) {
     function check(valid, message) {

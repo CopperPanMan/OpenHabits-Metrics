@@ -56,9 +56,13 @@ def fields(items):
         for k, v in items.items()]}}
 
 
-def workflow(test=False, timer_id=None, allowed=False, locked=False):
+def workflow(test=False, timer_id=None, allowed=False, locked=False, logger_id=None):
     name = "OpenHabits Test" if test else "OpenHabits"
     workflow_name = name if timer_id is None else "Toggle Timer Template" + (" Test" if test else "")
+    if logger_id is not None:
+        if timer_id is not None or allowed or locked or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", logger_id):
+            raise ValueError("Choose one valid logger menu item ID")
+        workflow_name = "Logger Template" + (" Test" if test else "")
     if allowed or locked:
         if test or timer_id is not None or (allowed and locked):
             raise ValueError("Build Locked or Allowed separately for the installed OpenHabits Runtime")
@@ -239,11 +243,11 @@ def workflow(test=False, timer_id=None, allowed=False, locked=False):
         when(value("runEngine", opened, "RunEngine"))
         call("Calendar Alarm Engine")
         end()
+        when(value("runUnlockShortcut", opened, "RunUnlockShortcut"))
         target = value("unlockShortcut", opened, "UnlockShortcut")
-        when(target, 100)
         when(names, 99, inline(target, "String"))
+        when(value("hasUnlockInput", opened, "HasUnlockInput"))
         payload = value("unlockInput", opened, "UnlockInput")
-        when(payload, 100)
         call(target, payload)
         otherwise()
         call(target)
@@ -295,6 +299,13 @@ def workflow(test=False, timer_id=None, allowed=False, locked=False):
         end()
         return finish()
 
+    if logger_id is not None:
+        item = text("LoggerMenuID", logger_id)
+        receiver = text("Receiver", name)
+        payload = add("dictionary", "LogRequest", WFItems=fields(dict(action="log", id=item)))
+        call(receiver, payload)
+        return finish()
+
     if timer_id is not None:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", timer_id):
             raise ValueError("Choose a valid timer menu item ID")
@@ -319,29 +330,10 @@ def workflow(test=False, timer_id=None, allowed=False, locked=False):
     raw = add("gettext", "InputText", WFTextActionText=inline(incoming, "String"))
     setvar("Request", add("dictionary", "InitialRequest", WFItems=fields({"op": "begin", "input": raw})))
     prefixed = add("gettext", "SetupCheck", WFTextActionText=inline(raw, "String", "v1:"))
-    matched = add("text.match", "ManualOrSettings", WFInput=attachment(prefixed),
+    matched = add("text.match", "ManualOrSettings", WFInput=attachment(prefixed), text=inline(prefixed, "String"),
                   WFMatchTextPattern=r'^v1:\s*(?:\{\s*"action"\s*:\s*"settings"\s*\})?\s*$')
     when(matched, 100)
-    boot = run("Bootstrap")
-    needed = value("needsSetup", boot)
-    # Avoid a multiple-condition predicate, which serializes differently by OS.
-    setup = add("gettext", "SetupFlag", WFTextActionText="skip")
-    setvar("Setup", setup)
-    when(needed)
-    setvar("Setup", prefixed)
-    end()
-    when(prefixed, 5, "v1:")
-    setvar("Setup", prefixed)
-    end()
-    when("Setup", 5, "skip")
-    default_id = value("webAppId", boot, "CurrentID")
-    web_id = add("ask", "WebAppID", WFInputType="Text", WFAskActionPrompt="OpenHabits Web App ID",
-                 WFAskActionDefaultAnswer=inline(default_id, "String"))
-    secret = add("ask", "Secret", WFInputType="Text",
-                 WFAskActionPrompt="OpenHabits secret. Leave blank to keep it for this deployment.")
-    setvar("Request", add("dictionary", "SetupRequest", WFItems=fields(
-        dict(op="configure", webAppId=web_id, secret=secret))))
-    end()
+    run("Bootstrap")
     end()
 
     setvar("State", run("Prepared", "Request"))
@@ -399,9 +391,10 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path, help="Unsigned source .shortcut file")
     parser.add_argument("--test", action="store_true", help="Use a separate test launcher and scripts")
     parser.add_argument("--timer-id", help="Build the optional Toggle Timer Template for this menu item ID")
+    parser.add_argument("--logger-id", help="Build the optional Logger Template for this menu item ID")
     parser.add_argument("--allowed", action="store_true", help="Build the optional Allowed shortcut")
     parser.add_argument("--locked", action="store_true", help="Build the optional Locked shortcut")
     args = parser.parse_args()
-    result = workflow(args.test, args.timer_id, args.allowed, args.locked)
+    result = workflow(args.test, args.timer_id, args.allowed, args.locked, args.logger_id)
     args.output.write_bytes(plistlib.dumps(result, fmt=plistlib.FMT_BINARY))
     print(f'Built {len(result["WFWorkflowActions"])} action records in {args.output}')

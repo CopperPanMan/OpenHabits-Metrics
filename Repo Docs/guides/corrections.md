@@ -4,16 +4,16 @@ Use this when a habit happened earlier, an entry was wrong or a daily value shou
 
 ## On iPhone
 
-1. Run **OpenHabits → Log Retroactively**. Choose **Earlier today**, **Yesterday** or another date. Dates use your tracking day and the timezone shown.
+1. Run **OpenHabits → Log Retroactively**. Choose **Earlier today**, **Yesterday** or another date. Use the timezone shown on screen.
 2. Select a menu item or individual metric. A group lets you review all its values together. Hidden items remain available. For a timer, enter the elapsed duration. This leaves running timers and pending intervals untouched.
-3. Choose an operation and enter the values. For timestamps, enter when the activity actually happened. With a 5 a.m. cutoff, 1 a.m. on Monday's tracking day means Tuesday morning. The preview shows the actual date. A missed deadline cannot earn credit by entering a later completion time.
+3. Choose an operation and enter the values. For timestamps, enter when the activity actually happened. Enter the actual calendar date for any group containing a timestamp. With a 5 a.m. cutoff, Tuesday at 1 a.m. counts toward Monday for the entire group. The preview shows both dates. For daily totals and erasures choose the tracking day directly. A missed deadline cannot earn credit by entering a later completion time.
 4. **Preview changes**. Review the old and new values, latest streaks and the point adjustments for the selected day and later days. **Confirm correction** saves the entire group. Cancel or dismiss to leave your Sheet unchanged.
 
 | Change | Effect |
 | --- | --- |
-| Log | Uses the metric's current recording rule. Adds to an additive value, replaces an overwrite value or protects an existing first value. |
-| Correct | Replaces the daily value, including an existing first value. Enter the desired total for an additive metric. |
-| Remove | Clears the entire daily value of each selected metric. Choose an individual metric to keep the rest of a group. |
+| Log using recording rules | Uses the metric's current recording rule. Adds to an additive value, replaces an overwrite value or protects an existing first value. |
+| Overwrite | Replaces the daily value, including an existing first value. Enter the desired total for an additive metric. |
+| Erase | Clears the entire daily value of each selected metric. Choose an individual metric to keep the rest of a group. |
 
 ## In Google Sheets
 
@@ -27,10 +27,12 @@ The preview uses **your current configuration**. It recalculates each selected m
 
 OpenHabits stores one value per metric per tracking day. An additive duration is scored from the rounded daily total because the individual intervals are unavailable. A correction cannot undo a single addition automatically. Correct the total instead. Historical edits do not replay Notion writes, Calendar Alarm cleanup, timer actions or other automations.
 
+If an older cutoff puts two columns on the same tracking day, an edit after that overlap counts the earlier day only once for streaks. A correction that would write into or across an overlap stops for review.
+
 The preview expires after five minutes. Changes to the configuration or relevant cells require a fresh preview. A missing row, ambiguous time, formula in a write destination or invalid input stops the correction. If a save is interrupted, check the Sheet before retrying. Apps Script attempts to reverse partial writes. Use Sheet version history if it reports incomplete recovery.
 
 ## Install and verify
 
 1. In the bound Apps Script project, update [Main.gs](../../Main.gs) and [SetupV2.gs](../../SetupV2.gs). Add [RecordingCorrections.gs](../../RecordingCorrections.gs) as a script and [CorrectRecording.html](../../CorrectRecording.html) as HTML. Save, reload the Sheet and deploy a new version of the existing web app.
-2. Rebuild [OpenHabits](../shortcut-actions/OpenHabits.md#historical-recordings) to include the updated Runtime and Logger. Run it without input once and choose **Sync OpenHabits**. The phone requires a configured Logger Menu.
+2. Rebuild [OpenHabits](../shortcut-actions/OpenHabits.md#foreground-and-historical-recordings) to include the updated Runtime and Logger. Run it without input once and choose **Sync OpenHabits**. The phone requires a configured Logger Menu.
 3. On a private test Sheet, try a missed timestamp between two completed days. Cancel first, then repeat and confirm. Compare the selected day's points, next scheduled multiplier and cumulative total. Correct an additive duration and remove a test entry. Confirm an unrelated metric and an active timer stay unchanged. A test shortcut shares the connected Sheet.

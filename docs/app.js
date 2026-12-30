@@ -684,6 +684,12 @@
           ref.metricID = id;
         }
       }
+      for (const pin of state.loggerMenu?.progress?.pins || []) {
+        if (pin.metricID === metric.metricID && (unique || editingRefs.get(pin) === metric)) {
+          editingRefs.set(pin,metric);
+          pin.metricID = id;
+        }
+      }
       for (const item of state.loggerMenu?.items || []) {
         for (const ref of item.action === 'timer' ? [item] : item.fields || []) {
           if (ref.metricID === metric.metricID && (unique || editingRefs.get(ref) === metric)) {
@@ -1394,6 +1400,8 @@
     ctr.append(button('Duplicate', 'secondary', () => duplicateMetric(metric, i)));
     ctr.append(button('Delete', 'danger', () => {
       if (state.loggerMenu) state.loggerMenu.items = state.loggerMenu.items.filter(item => !loggerStandalone(item, metric));
+      const progress = state.loggerMenu?.progress;
+      if (progress) progress.pins = progress.pins.filter(p => p.metricID !== metric.metricID);
       state.metricSettings.splice(i, 1);
       renderAll();
     }));
@@ -1602,6 +1610,11 @@
     if (!state.loggerMenu) return;
     const seen = new Set();
     const metrics = new Map(state.metricSettings.map(m => [m.metricID, m]));
+    const pinned = new Set();
+    for (const pin of state.loggerMenu.progress?.pins || []) {
+      if (!metrics.has(pin.metricID) || pinned.has(pin.metricID)) fail('Progress — choose each configured metric once.',validationTarget('logger',null,'Pinned metric'));
+      pinned.add(pin.metricID);
+    }
     state.loggerMenu.items.forEach((item, index) => {
       const issue = (message, field, occurrence = 0) => fail('Logger item ' + (index + 1) + ' — ' + message,
         validationTarget('logger', item, field, { occurrence }));
@@ -1739,6 +1752,34 @@
     tab.scrollIntoView({ block: 'start' });
   }
 
+  function renderProgress(menu) {
+    const section = toggleSection('Progress dashboard', 'logger-progress', false);
+    section.append(fieldHint('Choose the metrics shown under Total points. Your phone can also browse all metrics. No additional logging is needed.'));
+    const pins = menu.progress?.pins;
+    if (!pins) section.append(fieldHint('Automatic suggestions are on. Add a pin to choose your own list.'));
+    (pins || []).forEach((pin,i) => {
+      const row = document.createElement('div');
+      row.className = 'grid';
+      field(row,'Pinned metric',metricReferenceSelect(pin.metricID,id=>{pin.metricID=id; renderAll();}),'Choose a metric for the dashboard. Its position here determines its order on your phone.');
+      field(row,'Lower is better',makeCheck(pin.lowerBetter === true,v=>{pin.lowerBetter=v;}),'For example, time in distracting apps.');
+      const controls = document.createElement('div');
+      controls.className = 'controls';
+      const move = by => { pins.splice(i+by,0,pins.splice(i,1)[0]); renderAll(); };
+      if (i) controls.append(button('Move up','secondary',()=>move(-1)));
+      if (i+1 < pins.length) controls.append(button('Move down','secondary',()=>move(1)));
+      controls.append(button('Unpin','secondary',()=>{ pins.splice(i,1); renderAll(); }));
+      section.append(row,controls);
+    });
+    const next = state.metricSettings.find(m=>m.metricID && !pins?.some(p=>p.metricID===m.metricID));
+    if (next) section.append(button('+ Pin a metric','secondary',()=>{
+      menu.progress ||= {pins:[]};
+      menu.progress.pins.push({metricID:next.metricID,lowerBetter:false});
+      renderAll();
+    }));
+    if (pins) section.append(button('Use automatic suggestions','secondary',()=>{delete menu.progress;renderAll();}));
+    return section;
+  }
+
   function renderLogger() {
     const root = $('tab-logger');
     if (!root) return;
@@ -1750,7 +1791,7 @@
         button('Enable logger menu', '', () => { enableLogger(); renderAll(); }));
       return;
     }
-    root.append(fieldHint('Drag to reorder. Hidden items still work from QR codes and shortcuts. After Save and Apply, choose Sync OpenHabits on your iPhone.'));
+    root.append(renderProgress(menu),fieldHint('Drag to reorder. Hidden items still work from QR codes and shortcuts. After Save and Apply, choose Sync OpenHabits on your iPhone.'));
     const list = document.createElement('div');
     list.className = 'editor-list';
     const count = menu.items.filter(item => item.hidden).length;
@@ -2122,6 +2163,9 @@
       }
     };
     const menu = merged.loggerMenu;
+    if (menu?.progress !== undefined && (!Array.isArray(menu.progress?.pins) ||
+        menu.progress.pins.some(p=>!p || typeof p.metricID !== 'string' ||
+          (p.lowerBetter !== undefined && typeof p.lowerBetter !== 'boolean')))) throw new Error('Invalid Progress pins.');
     if (menu !== undefined && (!menu || menu.version !== 1 || !Array.isArray(menu.items) ||
         (menu.completedLast !== undefined && typeof menu.completedLast !== 'boolean') ||
         menu.items.some(item => !item || typeof item.id !== 'string' ||

@@ -1,12 +1,12 @@
 # One menu for everyday logging
 
-Run **OpenHabits** on your iPhone. Select a one-tap log, complete a check-in, toggle a timer or launch a custom shortcut. **Sync OpenHabits** and **Settings** are always available.
+Run **OpenHabits** on your iPhone. Select a one-tap log, complete a check-in, toggle a timer or launch a custom shortcut. Choose [Progress](progress.md) beside the title to review your charts. **Sync OpenHabits** refreshes the menu in place. **Settings** shows one connection form with a masked secret and **Test & Save**.
 
 ## Enable the menu
 
 1. Complete [setup](../setup.md). For a previous logger installation, update [SetupV2.gs](../../SetupV2.gs) and [SetupV2Launcher.html](../../SetupV2Launcher.html) in your Sheet's bound Apps Script project. Deploy a new version of the existing web app. Installations from before the logger also need [Main.gs](../../Main.gs). Use the matching editor. For local testing open `docs/index.html` alongside its CSS and JavaScript files.
 2. In your Sheet, use **Copy Current Configuration**, then **Open Config Editor → Load Copied Configuration**. Under **2. Edit Config → Logger Menu**, choose **Enable logger menu** if needed. This creates one item per existing metric in configuration order.
-3. Choose **Finish and Copy for OpenHabits**. Paste in the Sheet panel and choose **Save and Apply**. On the iPhone, choose **Sync OpenHabits**. If you just synced, wait 15 seconds before requesting another snapshot.
+3. Choose **Finish and Copy for OpenHabits**. Paste in the Sheet panel and choose **Save and Apply**. On the iPhone, choose **Sync OpenHabits**.
 
 ## Configure your menu
 

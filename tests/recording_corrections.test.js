@@ -210,3 +210,34 @@ test('bound Sheet preview and confirm use the same current configuration and sin
   assert.equal(f.get('streak'),3);
   assert.equal(f.context.openHabitsCorrectionApply(request,p.token).ok,false);
 });
+
+test('actual 1 AM follows carryover for the entire group and can be confirmed with the resolved day',()=>{
+  const f=sheet({config:{lateExtensionHours:5},timezone:'America/New_York'});
+  const input={calendarDate:'2026-10-07',day:undefined,time:'01:00',entries:[['floss'],['work','00:12:00']]};
+  const p=f.preview(input);
+  assert.equal(p.preview?.day,'2026-10-06',JSON.stringify(p.errors));
+  assert.equal(p.preview.actual,'2026-10-07 01:00');
+  assert.equal(f.counts.writes.length,0);
+  assert.equal(f.apply(p.token,{...input,day:p.preview.day}).applied,true);
+  assert.equal(f.get('floss',4).toISOString(),'2026-10-07T05:00:00.000Z');
+  assert.equal(f.get('work',4),'00:12:00');
+  assert.equal(f.get('floss',5),'');
+  assert.equal(f.preview({...input,time:'05:00'}).preview.day,'2026-10-07');
+  assert.equal(f.preview({...input,operation:'remove'}).ok,false);
+  assert.equal(f.preview({...input,entries:[['work','00:05:00']]}).ok,false);
+  assert.equal(f.preview({...input,day:'2026-10-07',calendarDate:undefined,time:'01:00'}).ok,false);
+});
+
+test('cutoff overlaps before the edit are read once per day. Ambiguous writes stay blocked',()=>{
+  const f=sheet({days:4});
+  f.grid[0][3]=f.grid[0][2];
+  f.set('floss',new Date('2026-10-03T09:00Z'),3);
+  f.set('floss',new Date('2026-10-03T10:00Z'),4);
+  f.set('streak',2,3);
+  f.set('floss',new Date('2026-10-05T10:00Z'),5);
+  assert.equal(f.preview().ok,true);
+  const p=f.preview({day:'2026-10-03',operation:'correct'});
+  assert.equal(p.ok,false);
+  assert.match(p.errors[0],/Two columns/);
+  assert.equal(f.counts.writes.length,0);
+});

@@ -4,8 +4,9 @@
 
 | Optional shortcut | Native actions |
 | --- | --- |
-| Locked | [Evaluate rules and apply the 13-action unlock update](Locked.md) |
+| Locked | [Evaluate rules and handle optional unlock hooks](Locked.md) |
 | Allowed | [Build the 29-action temporary unlock chooser](Allowed.md) |
+| Logger Template | [Build a dedicated log or group icon with four actions](Logger%20Template.md) |
 | Toggle Timer Template | [Build a dedicated timer icon with the 11-action template](Toggle%20Timer%20Template.md) |
 
 For a dedicated metric button, use the [short logger example](Metric%28s%29%20Logger%20Template.md) or copy a command from the Config Editor. No extra download is required.

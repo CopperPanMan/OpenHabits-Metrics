@@ -4,13 +4,15 @@
 
 The [native action table](shortcut-actions/OpenHabits.md) and [Runtime reference](runtime.md) define the unified workflow. For callers, use the [shortcut input guide](guides/build-your-own-shortcuts.md). Empty input launches setup or the logger. Direct metric arrays return the original recording dictionary. `fetch_new_cache` returns a status dictionary with numeric `cacheOK`. Only the native flow supplies a Runtime operation. Input from a QR code or automation is data inside `begin`.
 
+The [optional logger template](shortcut-actions/Logger%20Template.md) forwards `{"action":"log","id":"water"}`. Fixed items use native recording and prompted items use the Scriptable form. For portable Locked, `app_open_v2` returns Boolean `runUnlockShortcut` and `hasUnlockInput` on access grants. Only run a hook when explicitly requested.
+
 The [optional timer template](shortcut-actions/Toggle%20Timer%20Template.md) forwards `{"action":"timer","id":"work","command":"toggle"}`. Runtime handles this in the background. A recorded stop returns the recording fields plus `timer` metadata and its `acknowledged` flag. An idempotent start or stop returns `timer.action` equal to `unchanged`. The optional Boolean `vibrate` on item commands and direct `submit` batches requests one native vibration before dispatch.
 
 ## Existing Scriptable calls
 
 Runtime 2.1 retains the following 1.2.2 calls for installed app protection and native timer shortcuts.
 
-Keep command names, List positions, response keys, types, and meanings stable. New inputs are optional with compatible defaults; extra output keys are allowed. Preserve the existing adapter when adding an incompatible command. The script version can advance without requiring native edits. Retain the POST/shared-secret server contract; HTTP stays native.
+Keep command names, List positions, response keys, types, and meanings stable. New inputs are optional with compatible defaults; extra output keys are allowed. Preserve the existing adapter when adding an incompatible command. The script version can advance without requiring native edits. Retain the POST/shared-secret server contract. Shortcuts sends writes. The foreground logger can request a preview, dashboard or manual refresh directly.
 
 | Native call | Stable return |
 | --- | --- |
@@ -24,7 +26,7 @@ Keep command names, List positions, response keys, types, and meanings stable. N
 | `["cache_commit", native HTTP response]` | Dictionary with numeric `cacheOK` 0/1 and notification Text on rejection |
 | `["timer_ack", metric ID, submitted seconds, recording response]` | Dictionary with numeric `acknowledged` 0/1, `remainingPending` Number on acknowledgement, and notification Text |
 
-[Allowed](shortcut-actions/Allowed.md) sends both menu operations directly to Runtime. [Locked](shortcut-actions/Locked.md) checks `calendarEnd` for a new grant. Only there, read `unlockShortcut` and `unlockInput` as Text. When the former is populated, run that installed shortcut once with the supplied input or no input if empty. Existing active sessions have no new grant. See [temporary unlocks](runtime.md#configurable-temporary-unlocks).
+[Allowed](shortcut-actions/Allowed.md) sends both menu operations directly to Runtime. [Locked](shortcut-actions/Locked.md) checks `calendarEnd` for a new grant. When `runUnlockShortcut` is true, read `unlockShortcut` and check the installed name. Use `unlockInput` only when `hasUnlockInput` is true. Otherwise pass the preceding Nothing action. Existing active sessions have no new grant. See [temporary unlocks](runtime.md#configurable-temporary-unlocks).
 
 Cache and recording responses accept Dictionary or JSON Text. Update Lockout Cache returns its entire selected status Dictionary; Calendar Alarms Actions reads numeric `cacheOK`. The old `updatedState` field remains supported inside Runtime results. `ok` and recording `writeToNotion` are Booleans, not numeric status fields. Preserve `metricsByID` capitalization and the first recording response as the final result.
 

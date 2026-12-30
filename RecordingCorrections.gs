@@ -23,12 +23,12 @@ function correctionDay_(key) {
 
 // Interpret the wall clock in the Sheet's tracking zone, including the part of
 // the following morning inside the extension. Reject skipped/ambiguous DST times.
-function correctionTime_(day, time, zone, extension) {
+function correctionTime_(day, time, zone, extension, calendarDate) {
   correctionCheck_(typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time),
     'Enter the actual completion time in HH:MM.');
   var wall = Date.parse(day + 'T' + time + ':00Z');
   var matches = [];
-  for (var n = 0; n <= 1; n++) {
+  for (var n = 0; n <= (calendarDate ? 0 : 1); n++) {
     var candidate = wall + n * 86400000;
     var label = new Date(candidate).toISOString().slice(0, 16).replace('T', ' ');
     var offsets = [-43200000, 43200000].map(function (delta) {
@@ -38,7 +38,7 @@ function correctionTime_(day, time, zone, extension) {
       if (offsets.indexOf(offset) !== i || offset === null) return;
       var date = new Date(candidate - offset * 60000);
       if (Utilities.formatDate(date, zone, 'yyyy-MM-dd HH:mm') === label &&
-          getEffectiveDayKey_(date, extension) === day) matches.push(date);
+          (calendarDate || getEffectiveDayKey_(date, extension) === day)) matches.push(date);
     });
   }
   correctionCheck_(matches.length === 1, 'This local time is missing or ambiguous. Check the tracking day and daylight saving time.');
@@ -95,20 +95,30 @@ function correctionStreaks_(metric, days, values, saved, target) {
   var schedule = normalizeScheduledDays_(metric.dates);
   var weekdays = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
   function expected(day) { return !schedule.length || schedule.indexOf(weekdays[((day + 4) % 7 + 7) % 7]) >= 0; }
-  var run = 0;
-  return days.map(function (day, i) {
+  var run = 0, results = [];
+  // A cutoff change can put two old column headers on one tracking day.
+  // Prior columns are read-only. Count completion at most once per day,
+  // even when the value and its saved streak are in different columns.
+  for (var i = 0; i < days.length;) {
+    var day = days[i], first = i, complete = false, seed = 0;
     if (i && day > days[i-1] + 1) {
       for (var gap = days[i-1] + 1; gap < day && gap <= days[i-1] + 7; gap++) {
         if (expected(gap)) { run = 0; break; }
       }
     }
-    var before = run;
-    if (expected(day)) run = isCompletedCellValue_(values[i]) ? run + 1 : 0;
-    if (i < target && saved && isCompletedCellValue_(saved[i])) {
-      run = Math.max(run, correctionNumber_(saved[i], 'prior streak'));
+    while (i < days.length && days[i] === day) {
+      complete = complete || isCompletedCellValue_(values[i]);
+      if (i < target && saved && isCompletedCellValue_(saved[i])) {
+        seed = correctionNumber_(saved[i], 'prior streak');
+      }
+      i++;
     }
-    return { before: before, after: run };
-  });
+    var before = run;
+    if (expected(day)) run = complete ? run + 1 : 0;
+    run = Math.max(run, seed);
+    for (var col = first; col < i; col++) results.push({ before: before, after: run });
+  }
+  return results;
 }
 
 function correctionPlan_(request, now) {
@@ -116,11 +126,23 @@ function correctionPlan_(request, now) {
   correctionCheck_(request && typeof request === 'object', 'Provide a correction request.');
   var zone = Session.getScriptTimeZone(), extension = Number(lateExtensionHours || 0);
   var operation = request.operation, entries = request.entries, day = request.day;
+  // Old clients send a tracking day. New timestamp forms send an actual
+  // calendar date. Resolve that instant once using the normal tracking clock.
+  var occurred = null;
+  if (request.calendarDate !== undefined) {
+    correctionDay_(request.calendarDate);
+    correctionCheck_(operation !== 'remove' && Array.isArray(entries) && entries.some(function(e) {
+      var m = Array.isArray(e) && getMetricSettingById(e[0]).setting;
+      return m && m.dataType === 'timestamp';
+    }), 'Choose a tracking day for daily totals and erasures.');
+    occurred = correctionTime_(request.calendarDate,request.time,zone,extension,true);
+    day = getEffectiveDayKey_(occurred,extension);
+  }
   var targetDay = correctionDay_(day);
   correctionCheck_(['log','correct','remove'].indexOf(operation) >= 0 && Array.isArray(entries) && entries.length,
-    'Choose Log, Correct or Remove and at least one metric.');
+    'Choose Log, Overwrite or Erase and at least one metric.');
   correctionCheck_(day <= getEffectiveDayKey_(now, extension), 'Choose a tracking day that has already started.');
-  var occurred = operation !== 'remove' && request.time ? correctionTime_(day, request.time, zone, extension) : null;
+  if (!occurred && operation !== 'remove' && request.time) occurred = correctionTime_(day, request.time, zone, extension);
   correctionCheck_(!occurred || +occurred <= +now, 'Completion time is in the future.');
   var width = sheet.getLastColumn() - start + 1;
   correctionCheck_(width > 0, 'Start tracking before correcting a recording.');
@@ -130,8 +152,14 @@ function correctionPlan_(request, now) {
     correctionCheck_(header && isFinite(+date), 'Check the tracking date headers for blanks or invalid dates.');
     return correctionDay_(getEffectiveDayKey_(date, extension));
   });
-  correctionCheck_(days.every(function (d, i) { return !i || d > days[i-1]; }),
-    'Tracking dates must be unique and in chronological order.');
+  for (var d = 1; d < days.length; d++) {
+    correctionCheck_(days[d] >= days[d-1], 'Tracking dates must be in chronological order.');
+    if (days[d] === days[d-1] && days[d] >= targetDay) {
+      var duplicateDate = new Date(days[d] * 86400000).toISOString().slice(0,10);
+      throw new Error('Two columns share the tracking day ' + duplicateDate +
+        '. Choose a day after that overlap or review the date headers first.');
+    }
+  }
   correctionCheck_(targetDay >= days[0], 'Choose a date within your tracking history.');
   var target = days.findIndex(function (d) { return d >= targetDay; });
   if (target < 0) target = width;
@@ -241,6 +269,7 @@ function correctionPlan_(request, now) {
   var preview = { operation:operation, day:day, through:new Date(days[days.length-1]*86400000).toISOString().slice(0,10),
     timezone:zone, inserted:insert, trackingDays:days.length-target, changes:changes,
     pointsDelta:running, targetPointsDelta:deltas[target], warnings:Array.from(new Set(warnings)) };
+  if (occurred) preview.actual = Utilities.formatDate(occurred, zone, 'yyyy-MM-dd HH:mm');
   return { preview:preview, insert:insert, col:start+target, stamp:stamp, writes:writes,
     signature:JSON.stringify([operation,day,request.time || "",entries,spreadsheetID,sheet.getSheetId(),cfg,headers,rows,preview]) };
 }
@@ -337,6 +366,7 @@ function openHabitsCorrectSelection() {
     var old = selection.getValue(), zone = Session.getScriptTimeZone();
     var template = HtmlService.createTemplateFromFile('CorrectRecording');
     template.selection = {id:id, name:metric.displayName || id, type:metric.dataType,
+      calendarDate:old instanceof Date ? Utilities.formatDate(old, zone, 'yyyy-MM-dd') : getEffectiveDayKey_(date, lateExtensionHours),
       day:getEffectiveDayKey_(date, lateExtensionHours), timezone:zone, extension:lateExtensionHours,
       additive:normalizeRecordType_(metric.recordType) === 'add',
       value:old instanceof Date ? Utilities.formatDate(old, zone, 'HH:mm') :

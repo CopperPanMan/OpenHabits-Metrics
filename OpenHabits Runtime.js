@@ -866,7 +866,12 @@ async function portableAppOpen(request, s, now, readEvents) {
     // Never trust the automation input as a preset or calendar identifier.
     return {route:"evaluate", evaluatorInput:await managedEvaluatorInput(result, "", s, now, readEvents)};
   }
-  if (result.route === "allow") result.runEngine = false;
+  if (result.route === "allow") {
+    result.runEngine = false;
+    // iOS can treat an empty dictionary entry as "has any value".
+    result.runUnlockShortcut = !!(result.calendarEnd && result.unlockShortcut?.trim());
+    result.hasUnlockInput = result.runUnlockShortcut && !!result.unlockInput;
+  }
   if (result.route === "allow" && result.calendarEnd && String(request.expiry) === "1") {
     // appOpen has already committed the grant. An active session never gets
     // another calendarEnd, so reopening cannot duplicate the event or hooks.
@@ -1207,6 +1212,9 @@ function beginRequest(raw, s, now) {
   const cmd = empty ? null : typeof input === "string" ? JSON.parse(input) : input;
   if (!empty && (!cmd || typeof cmd !== "object")) throw new Error("Invalid input.");
   if (cmd?.action === "sync" && Object.keys(cmd).length === 1) return requestSync(s, now);
+  if (cmd?.action === "settings" && Object.keys(cmd).length === 1) {
+    return menuPlan(cmd);
+  }
   if (cmd && !Array.isArray(cmd) && "vibrate" in cmd && typeof cmd.vibrate !== "boolean") {
     throw new Error("Vibrate must be a boolean.");
   }
@@ -1247,6 +1255,33 @@ function beginRequest(raw, s, now) {
       !cmd.id.trim() || Object.keys(cmd).some(k => !["action","id","vibrate"].includes(k) &&
         !(cmd.action === "timer" && k === "command")))) throw new Error("Unknown menu command.");
   if (cmd?.action === "timer") return beginTimer(cmd, s, now);
+  if (cmd?.action === "log") {
+    // Resolve hidden and visible fixed items from the same synced menu.
+    // A form, unknown item or unsynced preview still belongs to the logger.
+    const menu = s.read("lockoutCache.json")?.loggerMenu;
+    if (menu?.version === 1) {
+      const items = menu.items.filter(x => x.id === cmd.id);
+      const fields = items.length === 1 && items[0].action === "log" && items[0].fields;
+      if (fields?.length) {
+        const entries = fields.map(f => {
+          const m = menu.metrics.find(x => x.metricID === f.metricID);
+          if (!m) return null;
+          if (m.dataType === "timestamp") return [m.metricID];
+          if (m.inputMode === "completion") return [m.metricID,1];
+          if (f.value === undefined) return null;
+          if (m.dataType === "number" ? !Number.isFinite(f.value) :
+              m.dataType === "duration" ? !/^-?\d{2,}:[0-5]\d:[0-5]\d$/.test(f.value) :
+              m.dataType !== "text" || typeof f.value !== "string") throw new Error("Invalid preset.");
+          return [m.metricID,f.value];
+        });
+        if (entries.every(Boolean)) return beginRequest({action:"submit",entries,vibrate:cmd.vibrate === true},s,now);
+      }
+    }
+  }
+  return menuPlan(cmd);
+}
+
+function menuPlan(cmd) {
   // Consume scan feedback once. The foreground form must never vibrate
   // again when it returns a completed batch.
   const target = cmd ? JSON.stringify({action:cmd.action,id:cmd.id}) : "";

@@ -2,11 +2,11 @@
 
 ## Responsibility boundary
 
-[OpenHabits](shortcut-actions/OpenHabits.md) provides the native setup prompts, vibration, HTTP requests, notifications, optional Calendar Alarm Engine call and final output. The build embeds the managed Scriptable files so setup needs no repository download. **OpenHabits Logger** owns the foreground menu, local form, timer display and callbacks. **OpenHabits Runtime** handles request parsing, local files, timer changes, recording acknowledgments, cache policy and feedback. **lockouts** evaluates rules without file, network or calendar access.
+[OpenHabits](shortcut-actions/OpenHabits.md) provides the embedded installer, vibration, native writes, notifications, optional Calendar Alarm Engine call and final output. The build embeds the managed Scriptable files so setup needs no repository download. **OpenHabits Logger** owns the foreground menu, connection form, timer display and callbacks. Foreground Settings and menu Sync read a snapshot directly. Preview and Progress are also foreground reads. Confirmed changes still use Shortcuts. **OpenHabits Runtime** handles request parsing, local files, timer changes, recording acknowledgments, cache policy and feedback. **lockouts** evaluates rules without file, network or calendar access.
 
 ### Unified shortcut requests
 
-The shortcut wraps input as `{op:"begin",input:...}`. Only native actions construct the internal `configure`, `record_response` and `snapshot_response` dictionaries. Shortcuts receives a dictionary describing the next step and passes the opaque `context` string back unchanged with each reply. Use the URL and JSON body from the current step. Keep request bodies and internal state private.
+The shortcut wraps input as `{op:"begin",input:...}`. Native actions construct the internal `record_response` and `snapshot_response` dictionaries. The previous `configure` operation remains available to installed builds. Shortcuts receives a dictionary describing the next step and passes the opaque `context` string back unchanged with each reply. Use the URL and JSON body from the current step. Keep request bodies and internal state private.
 
 - `menu` opens a Scriptable URL and ends the native run. A menu log starts a separate call with the complete batch and a vibration flag. A QR command can request one vibration before opening the logger. Its form submission then skips vibration. A plain direct array and ordinary external commands are silent.
 - `timer` input resolves a synced timer item and uses the normal `record` or completion path. It never opens the logger. Native Shortcuts runs optional hooks from the configured item before sending a recording.
