@@ -31,8 +31,8 @@ const items = [
   { id: 'health', action: 'shortcut', shortcut: 'Log Weight', input: 'lb' }
 ];
 
-function setup(menu) {
-  const f = createFixture({metrics, config: menu ? {loggerMenu: menu} : {}});
+function setup(menu, settings = metrics, options = {}) {
+  const f = createFixture({...options, metrics:settings, config: menu ? {loggerMenu: menu} : {}});
   const original = f.context.openHabitsLoadAppConfig_;
   for (const file of ['Lockouts.gs','SetupV2.gs']) vm.runInContext(source(file), f.context);
   f.context.openHabitsLoadAppConfig_ = original;
@@ -181,11 +181,15 @@ test('editor commands still reach the synced item after it is renamed and moved'
   assert.deepEqual(p.effects,[['record','[["reading","00:01:15"]]']]);
 });
 
-test('fresh completion uses primary metric only, stable ordering, no ranking, no stale badges', () => {
+test('fresh completion requires every non-additive field, stable ordering, no ranking, no stale badges', () => {
   const p = phone();
   const byID = p.cache.reminderState.byID;
   for (const id of ['floss','done','work_time','water']) byID[id].complete = true;
   const list = () => Array.from(api.readModel(p).items, r => r.item.id + (r.complete ? '*' : ''));
+  assert.deepEqual(list(), ['night','glass','task*','work','read','health']);
+  byID.rating.complete = true;
+  assert.equal(list()[0], 'night');
+  byID.note.complete = true;
   assert.deepEqual(list(), ['night*','glass','task*','work','read','health']);
   p.cache.loggerMenu.completedLast = true;
   assert.deepEqual(list(), ['glass','work','read','health','night*','task*']);
@@ -799,7 +803,7 @@ test('Edit restores the selected group and request. Cancel returns to the menu w
 });
 
 test('the review screen explicitly distinguishes confirm, edit, cancel and close',()=>{
-  for (const [button,expected] of [['Edit','edit'],['Cancel','menu'],['Confirm correction',true]]) {
+  for (const [button,expected] of [['‹ Back','edit'],['Cancel','menu'],['Confirm correction',true]]) {
     const {root,form,results}=pageContext();
     const review={changes:[{name:'Floss',streakBefore:2,streakAfter:31}],pointsDelta:3.12,targetPointsDelta:2.4,warnings:[]};
     vm.runInContext('('+api.showPage.toString()+')('+JSON.stringify({review})+')',form);
@@ -856,4 +860,126 @@ test('cancelling a direct Settings launch returns to logging only for a configur
     assert.equal(visits,configured?1:0);
     assert.deepEqual(p.calls,[]);
   }
+});
+
+function scoredMenu(rows, settings = {}, options = {}) {
+  const configured = metrics.map(m => {
+    const {value = 0, ...extra} = settings[m.metricID] || {};
+    return {...m, points:{pointsID:m.metricID+'_points', value, maxMultiplier:1}, ...extra};
+  });
+  return setup({version:1,items:rows,completedLast:true}, configured, options);
+}
+
+function scoredModel(cache, now = new Date(cache.generatedAtISO)) {
+  cache.virtualDay.timezoneOffsetRFC2822 = runtime.offset(now);
+  return api.buildModel(cache,null,{},now);
+}
+
+test('overlapping routines update balances, completion and header from the same local acknowledgement', () => {
+  const f = scoredMenu([items[0], {id:'only',action:'log',fields:[{metricID:'floss'}]}],
+    {floss:{value:2,recordType:'keep_first'},note:{value:1}});
+  const cache = f.post(null,'config_snapshot');
+  const rows = () => Array.from(scoredModel(cache).items, r=>[r.item.id,r.points,r.complete]);
+  assert.deepEqual(rows(), [['night','+3 pts',false],['only','+2 pts',false]]);
+  assert.deepEqual(f.counts.writes,[]);
+  const stamp = cache.lastUpdated;
+  const patch = entries => {
+    const result = f.post(entries);
+    assert.equal(result.ok,true);
+    runtime.prepareCache({read:()=>cache, write:()=>{}},new Date(stamp),result);
+    assert.equal(cache.lastUpdated,stamp);
+    assert.equal(scoredModel(cache).todayPoints,result.todayPoints);
+  };
+  patch([['floss']]);
+  assert.deepEqual(rows(), [['night','+1 pt',false],['only','2 pts',true]]);
+  patch([['floss'],['rating',0],['note','hello']]);
+  assert.deepEqual(rows(), [['night','3 pts',true],['only','2 pts',true]]);
+  assert.equal(scoredModel(cache).todayPoints,3);
+  assert.deepEqual(rows(),Array.from(scoredModel(f.post(null,'config_snapshot')).items,r=>[r.item.id,r.points,r.complete]));
+});
+
+test('fixed values match the writer for replacements, additive penalties, rounded durations and seeded streaks', () => {
+  const fields = [{metricID:'water',value:2},{metricID:'rating',value:3},{metricID:'work_time',value:'-00:01:30'},{metricID:'done'}];
+  const f = scoredMenu([{id:'group',action:'log',fields},items[3]], {
+    water:{value:-1},rating:{value:2},work_time:{value:0.025},
+    done:{points:{value:5,pointsID:'done_points',maxMultiplier:1.2,multiplierDays:5},streaks:{streaksID:'done_streak'}}
+  },{history:(id,d)=>id==='done_streak' && d===1 ? 1 : ''});
+  f.set('rating',5);
+  f.set('rating_points',10);
+  f.set('water',4);
+  f.set('water_points',-4);
+  const cache=f.post(null,'config_snapshot');
+  const model=scoredModel(cache);
+  assert.equal(model.items[0].points,'-0.85 pts');
+  assert.equal(model.items[1].points,'1.5 pts/hr');
+  assert.equal(model.items[0].complete,false);
+  assert.equal(cache.loggerMenu.scores.done.rate,5.2);
+  const reply=f.post([['water',2],['rating',3],['work_time','-00:01:30'],['done',1]]);
+  assert.ok(Math.abs(reply.pointsDelta - (-0.85)) < 1e-8);
+  const group = scoredModel(f.post(null,'config_snapshot')).items.find(r=>r.item.id==='group');
+  assert.equal(group.complete,true);
+  assert.equal(group.points,'-2.05 pts');
+});
+
+test('prompts show rates or known subtotals, expired rewards and unavailable totals stay hidden', () => {
+  const single = {id:'rating',action:'log',fields:[{metricID:'rating'}]};
+  const f = scoredMenu([items[0],single,items[1],items[3],items[5]],
+    {rating:{value:0.5},floss:{value:2,recordType:'keep_first',timestampSettings:{writeMode:'due_by'}},work_time:{value:0.1}});
+  const cache = f.post(null,'config_snapshot');
+  const now = Date.parse(cache.generatedAtISO);
+  cache.reminderState.byID.floss.dueProperties = {dueAtISO:new Date(now+5000).toISOString()};
+  const hints = (delay=0) => Array.from(scoredModel(cache,new Date(now+delay)).items,r=>r.points);
+  assert.deepEqual(hints(),['+2 pts + …','0.5 pts/unit','','6 pts/hr','']);
+  assert.equal(hints(6000)[0],'');
+  assert.deepEqual(hints(6*3600000),Array(5).fill(''));
+  const {root,form} = pageContext();
+  vm.runInContext('('+api.showPage.toString()+')('+JSON.stringify({ready:true,fresh:true,items:[
+    {action:'timer',name:'Work',points:hints()[3],prompts:[]}
+  ]})+')',form);
+  assert.deepEqual(rowAt(root,0).children.map(c=>c.textContent),['▶','Work','6 pts/hr','Start']);
+  delete cache.loggerMenu.scores;
+  assert.equal(hints()[0],'≈+2 pts + …');
+  cache.loggerMenu.showPoints=false;
+  assert.deepEqual(hints(),Array(5).fill(''));
+});
+
+test('showPoints defaults on and can be disabled or rejected by the editor and server', () => {
+  const f = scoredMenu([items[2]],{done:{value:2}});
+  const editor = loadEditor();
+  const menu = f.config.loggerMenu;
+  assert.equal(f.post(null,'config_snapshot').loggerMenu.showPoints,true);
+  menu.showPoints=false;
+  editor.setState({metricSettings:plain(metrics),loggerMenu:plain(menu)});
+  assert.equal(editor.getState().loggerMenu.showPoints,false);
+  const cache = f.post(null,'config_snapshot');
+  assert.equal(cache.loggerMenu.scores,undefined);
+  assert.equal(scoredModel(cache).items[0].points,'');
+  menu.showPoints='no';
+  assert.throws(()=>editor.setState({loggerMenu:menu}),/Logger Menu/);
+  assert.equal(f.context.openHabitsValidateConfig_(f.config).ok,false);
+});
+
+test('deadline previews distinguish clearing an overwrite from keeping an earlier completion', () => {
+  for (const recordType of ['overwrite','keep_first']) {
+    const f = scoredMenu([{id:'only',action:'log',fields:[{metricID:'floss'}]}], {
+      floss:{value:2,recordType,timestampSettings:{writeMode:'due_by'},dates:[['Tuesday','11:00']]}
+    });
+    f.set('floss','10:00');
+    f.set('floss_points',2);
+    const cache=f.post(null,'config_snapshot');
+    const hint=scoredModel(cache).items[0].points;
+    const reply=f.post([['floss']]);
+    assert.equal(hint,recordType==='overwrite' ? '-2 pts' : '2 pts');
+    assert.equal(reply.pointsDelta,recordType==='overwrite' ? -2 : 0);
+  }
+});
+
+test('one-tap additive numbers keep earning on every tap and never mark an Add-only row complete', () => {
+  const f = scoredMenu([items[2]],{done:{recordType:'add',value:0.5}});
+  f.set('done',4);
+  f.set('done_points',2);
+  const row = scoredModel(f.post(null,'config_snapshot')).items[0];
+  assert.equal(row.points,'+0.5 pts');
+  assert.equal(row.complete,false);
+  assert.equal(f.post([['done',1]]).pointsDelta,0.5);
 });

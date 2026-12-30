@@ -612,9 +612,11 @@ function handleApiRequestWithContext_(request) {
   }
 
   if (key === 'config_snapshot') {
+    var loggerStreaks = Object.create(null);
     var snapshot = lockouts_handleConfigSnapshot_({
       data: request.dataRaw
     }, {
+      loggerStreaks: loggerStreaks,
       now: currentTimeStamp,
       trackingSheet: getTrackingSheet_(),
       config: getAppConfig().lockouts,
@@ -629,6 +631,13 @@ function handleApiRequestWithContext_(request) {
         if (menu) snapshot.loggerMenu = menu;
       } catch (ignored) {
         console.warn('Skipped invalid logger menu.');
+      }
+    }
+    if (snapshot.loggerMenu && snapshot.loggerMenu.showPoints !== false) {
+      try {
+        addLoggerScores_(snapshot, loggerStreaks);
+      } catch (ignored) {
+        console.warn('Skipped logger point previews.');
       }
     }
     if (typeof recordingCorrection_ === 'function') {
@@ -651,6 +660,38 @@ function handleApiRequestWithContext_(request) {
   }
 
   return respondText_('Unsupported key: ' + key);
+}
+
+// Reminder points round both the multiplier and the rate. Keep exact rates
+// and the actual points row separate so a replacement can preview its delta.
+function addLoggerScores_(snapshot, streaks) {
+  var sheet = getTrackingSheet_(), col = snapshot.todayCol;
+  var today, history;
+  var scores = Object.create(null);
+  snapshot.loggerMenu.metrics.forEach(function (metric) {
+    var id = metric.metricID;
+    var setting = getMetricSettingById(id).setting;
+    var points = setting && setting.points;
+    var base = points && parseStrictNumber_(points.value);
+    if (!base || !Number.isFinite(streaks[id])) return;
+    var before = streaks[id];
+    // Match the write path for imported streaks. A seed cannot increase
+    // an already capped multiplier.
+    if (doesMultiplierNeedStreak_(setting) && setting.streaks && setting.streaks.streaksID &&
+        before < Math.max(1, Number(points.multiplierDays) || 1)) {
+      var days = normalizeScheduledDays_(setting.dates);
+      history = history || createStreakHistoryAccessor_(sheet, col);
+      var seeded = getSeededStreakValue_(setting, sheet, col, days, days.length > 0, lateExtensionHours, history);
+      if (seeded !== null) before = Math.max(before, seeded);
+    }
+    today = today || createColumnAccessor_(sheet, col);
+    scores[id] = {
+      rate: base * getMultiplier_(id, before),
+      earned: getMetricPointsRowValue_(setting, col, sheet, [], today),
+      dueBy: !!setting.timestampSettings && setting.timestampSettings.writeMode === 'due_by'
+    };
+  });
+  snapshot.loggerMenu.scores = scores;
 }
 
 // One bounded, authenticated read for Progress. Exclude the partial tracking

@@ -1712,7 +1712,7 @@
         delete entry.value;
         delete entry.prompt;
         renderAll();
-      }), 'The first metric determines the completion indicator. Each metric keeps its own recording rules.');
+      }), 'The first metric supplies the default label. Each metric keeps its own recording rules.');
       if (m) {
         if (item.fields.length === 1 && m.dataType === 'duration') durationMethod(row, item, m.metricID);
         const automatic = m.dataType === 'timestamp' || m.inputMode === 'completion';
@@ -1791,6 +1791,8 @@
         button('Enable logger menu', '', () => { enableLogger(); renderAll(); }));
       return;
     }
+    field(root, 'Show point values', makeCheck(menu.showPoints !== false, v => { menu.showPoints = v; }),
+      'Show available points or rates beside menu items. Completed items show earned points when there is no further reward.');
     root.append(renderProgress(menu),fieldHint('Drag to reorder. Hidden items still work from QR codes and shortcuts. After Save and Apply, choose Sync OpenHabits on your iPhone.'));
     const list = document.createElement('div');
     list.className = 'editor-list';
@@ -1828,10 +1830,9 @@
         textField('shortcut', 'Shortcut name', 'Exact installed name. This shortcut handles its own logging.');
         textField('input', 'Optional input', 'Text passed to the shortcut. Leave blank for no input.');
       } else {
-        const primary = state.metricSettings.find(m => m.metricID === primaryID(item));
-        if (primary && primary.recordType !== 'add') {
+        if (item.fields.some(f => state.metricSettings.some(m => m.metricID === f.metricID && m.recordType !== 'add'))) {
           field(grid, 'Move to bottom when completed', makeCheck(item.completedLast ?? menu.completedLast ?? false,
-            v => { item.completedLast = v; }), 'Uses the first metric. Completed items keep their order within the bottom group.');
+            v => { item.completedLast = v; }), 'All non-additive metrics must be logged first. Completed items keep their order.');
         }
       }
       card.append(grid);
@@ -2167,7 +2168,7 @@
         menu.progress.pins.some(p=>!p || typeof p.metricID !== 'string' ||
           (p.lowerBetter !== undefined && typeof p.lowerBetter !== 'boolean')))) throw new Error('Invalid Progress pins.');
     if (menu !== undefined && (!menu || menu.version !== 1 || !Array.isArray(menu.items) ||
-        (menu.completedLast !== undefined && typeof menu.completedLast !== 'boolean') ||
+        ['completedLast', 'showPoints'].some(k => menu[k] !== undefined && typeof menu[k] !== 'boolean') ||
         menu.items.some(item => !item || typeof item.id !== 'string' ||
           ['hidden', 'completedLast'].some(k => item[k] !== undefined && typeof item[k] !== 'boolean') ||
           ['name', 'shortcut', 'input', 'onStart', 'onStop'].some(k => item[k] !== undefined && typeof item[k] !== 'string') ||

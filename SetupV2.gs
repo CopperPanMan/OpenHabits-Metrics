@@ -415,8 +415,8 @@ function openHabitsLoggerSnapshot_(config) {
   var menu = config.loggerMenu;
   if (menu === undefined) return null;
   if (!menu || menu.version !== 1 || !Array.isArray(menu.items) ||
-      (menu.completedLast !== undefined && typeof menu.completedLast !== 'boolean')) {
-    throw new Error('Logger Menu requires version 1, a list of items and an optional completedLast boolean.');
+      ['completedLast', 'showPoints'].some(function (k) { return menu[k] !== undefined && typeof menu[k] !== 'boolean'; })) {
+    throw new Error('Logger Menu requires version 1, a list of items and boolean menu switches.');
   }
 
   var metrics = config.metricSettings.map(function (m) {
@@ -496,7 +496,7 @@ function openHabitsLoggerSnapshot_(config) {
     }
     return result;
   });
-  return { version: 1, completedLast: menu.completedLast === true, items: items, metrics: metrics };
+  return { version: 1, completedLast: menu.completedLast === true, showPoints: menu.showPoints !== false, items: items, metrics: metrics };
 }
 
 // Shared contract with the Config Editor and the bound Sheet. Keep both

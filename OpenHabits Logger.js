@@ -74,6 +74,58 @@ function recordedTime(entry) {
   return (hours ? hours+'h ' : '') + (hours || minutes ? minutes+'m' : seconds+'s');
 }
 
+// Calculate from the last confirmed tracking day. Do not use virtual task
+// values here: those may combine two physical Sheet columns during travel.
+function pointPreview(item, metrics, menu, statuses, now, complete) {
+  if (menu.showPoints === false || item.action === 'shortcut') return '';
+  const fields = item.action === 'timer' ? [item] : item.fields;
+  let delta = 0, earned = 0, unknown = false, approximate = false;
+  const format = n => Number(n.toFixed(3)).toString();
+  const unit = value => Math.abs(Number(value)) === 1 ? ' pt' : ' pts';
+  for (const field of fields) {
+    const id = field.metricID, m = metrics.get(id), status = statuses?.[id];
+    const score = menu.scores?.[id];
+    // Older deployments only expose rounded reminder rates. Never infer
+    // an overwrite balance for a variable quantity from those rates.
+    const rate = score ? score.rate : status?.points;
+    if (!status || status.found === false) { unknown = true; continue; }
+    if (!Number.isFinite(rate) || (!rate && !score?.earned)) continue;
+    if (!score) approximate = true;
+    const quantity = (m.dataType === 'number' && m.inputMode !== 'completion') || m.dataType === 'duration';
+    const add = m.recordType === 'add' && (m.dataType === 'number' || m.dataType === 'duration');
+    let prior = score?.earned;
+    if (!score && !status.complete) prior = 0;
+    if (!score && status.complete && !quantity) prior = rate;
+    if (!add && Number.isFinite(prior)) earned += prior;
+    const deadline = status.dueProperties?.dueAtISO;
+    if ((score ? score.dueBy : !!deadline) && now > Date.parse(deadline)) {
+      if (score?.dueBy && m.dataType === 'timestamp' && m.recordType === 'overwrite') delta -= prior;
+      continue;
+    }
+    if (m.recordType === 'keep_first' && status.complete) continue;
+
+    let units = 1;
+    if (quantity) {
+      if (field.value === undefined) {
+        if (fields.length !== 1) { unknown = true; continue; }
+        const hourly = m.dataType === 'duration';
+        const value = format(rate * (hourly ? 60 : 1));
+        return value === '0' ? '' : (approximate ? '≈' : '') + value + unit(value) + (hourly ? '/hr' : '/unit');
+      }
+      if (m.dataType === 'duration') {
+        const [h,min,sec] = String(field.value).replace(/^-/, '').split(':').map(Number);
+        units = (String(field.value).startsWith('-') ? -1 : 1) * Math.round((h*3600 + min*60 + sec)/60);
+      } else units = field.value;
+    }
+    if (!add && !Number.isFinite(prior)) { unknown = true; continue; }
+    delta += units * rate - (add ? 0 : prior);
+  }
+  const past = complete && !unknown && format(delta) === '0';
+  const value = format(past ? earned : delta);
+  if (value === '0' || !Number.isFinite(Number(value))) return '';
+  return (approximate ? '≈' : '') + (!past && delta > 0 ? '+' : '') + value + unit(value) + (unknown ? ' + …' : '');
+}
+
 function buildModel(cache, preview, timers, now, previous = {}) {
   const menu = cache?.loggerMenu ?? preview;
   const fresh = isFresh(cache, now);
@@ -90,6 +142,8 @@ function buildModel(cache, preview, timers, now, previous = {}) {
       ['number', 'text', 'timestamp', 'duration'].includes(metric.dataType), 'Invalid metric in menu.');
     result.metrics.set(metric.metricID, metric);
   }
+  const statuses = cache?.reminderState?.byID;
+  const current = fresh && !result.preview;
   const ids = new Set();
   for (const item of menu.items) {
     check(item && typeof item.id === 'string' && item.id && !ids.has(item.id), 'Invalid or duplicate menu ID.');
@@ -110,9 +164,12 @@ function buildModel(cache, preview, timers, now, previous = {}) {
         prompts.push({id: m.metricID, name: field.prompt?.trim() || m.prompt || m.displayName || m.metricID, type: m.dataType});
       }
     }
-    const status = cache?.reminderState?.byID?.[key];
-    const complete = !!primary && !timer && primary.recordType !== 'add' && fresh &&
-      status?.found !== false && status?.complete === true;
+    const required = fields.filter(f => result.metrics.get(f.metricID).recordType !== 'add');
+    const complete = current && required.length > 0 && required.every(({metricID}) => {
+      const status = statuses?.[metricID];
+      return status?.found !== false && status?.complete === true;
+    });
+    const points = current ? pointPreview(item, result.metrics, menu, statuses, now, complete) : '';
     // Runtime owns transitions. Mirror the native template's keys for
     // display only, including the last pre-consolidation menu state.
     const hasNative = timer && (key + '_startTime' in timers || key + '_pendingSeconds' in timers);
@@ -123,8 +180,8 @@ function buildModel(cache, preview, timers, now, previous = {}) {
     const unconfirmed = Number(hasNative ? receipt?.seconds || 0 : previous[key]?.unconfirmed || 0);
     const name = item.name?.trim() || primary?.displayName || item.shortcut || item.id;
     const move = complete && (item.completedLast ?? menu.completedLast ?? false);
-    const logged = timer && fresh && !result.preview ? recordedTime(cache.metricState?.allByID?.[key]) : '';
-    result.items.push({item, name, prompts, complete, move, running, logged, pending, unconfirmed: unconfirmed <= pending ? unconfirmed : 0, ticket: receipt?.ticket || ""});
+    const logged = timer && current ? recordedTime(cache.metricState?.allByID?.[key]) : '';
+    result.items.push({item, name, prompts, points, complete, move, running, logged, pending, unconfirmed: unconfirmed <= pending ? unconfirmed : 0, ticket: receipt?.ticket || ""});
   }
   result.ready = true;
   result.completedLast = result.items.some(row => row.move);
@@ -455,7 +512,7 @@ function showPage(model) {
     const save = el('button', 'Save', 'primary');
     save.type = 'submit';
     f.append(save);
-    if (model.direct) f.append(button('‹ OpenHabits',()=>send({action:'menu'}),'link'));
+    if (model.direct) f.append(button('‹ Back',()=>send({action:'menu'}),'link'));
     f.append(cancel());
     root.replaceChildren(el('h1', row.name), f);
     window.scrollTo(0, 0);
@@ -568,7 +625,7 @@ function showPage(model) {
   function confirmCorrection(p) {
     const delta = n => (n > 0 ? '+' : '') + Number(n.toFixed(4));
     const display = v => v === '' ? 'empty' : String(v);
-    const edit = button('Edit',()=>send('edit'),'link');
+    const edit = button('‹ Back',()=>send('edit'),'link');
     const discard = button('Cancel',()=>send('menu'),'link');
     window.scrollTo(0,0);
     if (p.error) {
@@ -717,7 +774,9 @@ function showPage(model) {
       const suffix = timer ? row.running ? 'Stop' : row.pending ? 'Review' : 'Start' : row.prompts.length ? '›' : '';
       const label = el('span', row.name, 'label');
       if (timer && row.logged) label.append(el('span',row.logged+' logged today','logged'));
-      b.append(el('span', icon, 'icon'), label, el('span', suffix, 'hint'));
+      b.append(el('span', icon, 'icon'), label);
+      if (row.points) b.append(el('span', row.points, 'reward'));
+      if (suffix) b.append(el('span', suffix, 'hint'));
       if (row.running) b.classList.add('running');
       if (row.complete) b.classList.add('complete');
       list.append(b);
@@ -744,7 +803,7 @@ const pageHTML = `<!doctype html><html lang="en"><head>
 *{box-sizing:border-box} [hidden]{display:none!important} body{margin:0;color:var(--fg);background:var(--bg);font:17px -apple-system,system-ui,sans-serif}
 /* Scriptable floats its close and share controls over the WebView.
    Keep all scrolling content below the host controls, even on subpages. */
-:root{--top:max(76px,calc(env(safe-area-inset-top,0px) + 16px))}
+:root{--top:max(72px,calc(env(safe-area-inset-top,0px) + 12px))}
 body{padding-top:var(--top)}
 html{scroll-padding-top:var(--top)}
 body::before{content:"";position:fixed;inset:0 0 auto;height:var(--top);background:var(--bg);z-index:10}
@@ -764,6 +823,8 @@ button{cursor:pointer;min-height:50px;touch-action:manipulation} button:active{o
 .row{display:flex;align-items:center;text-align:left;gap:12px;border-bottom:1px solid var(--line)}
 .row:last-child{border:0}.label{flex:1;overflow-wrap:anywhere}.hint{font-size:15px;color:var(--sub)}
 .icon{color:var(--accent);width:22px;text-align:center;font-weight:650}.complete .label{color:var(--sub)}
+.reward{font-size:14px;color:var(--sub);font-variant-numeric:tabular-nums;text-align:right;max-width:45%;overflow-wrap:anywhere}
+.complete .reward{opacity:.8}
 .running .hint,.running .icon{color:var(--accent);font-weight:600}
 form input,textarea,.primary{border-radius:12px;margin-top:7px}form label{display:block;font-size:16px;font-weight:550;margin:16px 0}
 form input,textarea{font-weight:400;font-size:18px;border:1px solid var(--line)}textarea{min-height:100px;resize:vertical}
@@ -1204,7 +1265,7 @@ function progressPage(data,token,stats) {
     if(closed)return;
     const pane=el('div','progress');
     const prev=()=>{if(state.id!==null || state.total || state.all){state.id=null;state.total=false;state.all=false;draw(true);}else leave('menu');};
-    const back=btn(state.id!==null||state.total||state.all?'‹  Progress':'‹  OpenHabits',prev);
+    const back=btn('‹ Back',prev);
     const nav=el('div','p-flex p-nav');
     nav.append(back);
     if(state.id!==null || state.total || state.all)nav.append(btn('OpenHabits',()=>leave('menu')));
@@ -1384,7 +1445,7 @@ async function launch(raw, tap) {
     },
     async choose(model, direct) {
       const items = (direct ? [direct] : model.items).map(row => ({
-        id: row.item.id, action: row.item.action, name: row.name, prompts: row.prompts, move: row.move,
+        id: row.item.id, action: row.item.action, name: row.name, prompts: row.prompts, points: row.points, move: row.move,
         complete: row.complete, running: row.running, logged: row.logged, pending: row.pending, pendingLabel: duration(row.pending || 0),
         previousLabel: row.unconfirmed ? duration(row.unconfirmed) : null
       }));

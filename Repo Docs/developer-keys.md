@@ -45,7 +45,7 @@ A successful `progress_snapshot` returns version 1, `generatedAtISO`, `timezone`
 
 Timestamp corrections can send `calendarDate` and `time` (HH:MM) in the tracking timezone. Preview returns `actual` and the resolved tracking `day`. Existing clients sending `day` retain tracking-day semantics. Use `day` for erasure and for groups without timestamps.
 
-The optional [Logger Menu](guides/logger.md) adds `loggerMenu` to a successful `config_snapshot` when enabled. This versioned field includes ordered items, metric input metadata and the completion-order setting. Without the feature the response is unchanged. [Shortcut inputs](guides/build-your-own-shortcuts.md) are handled on the phone and do not add API keys.
+The optional [Logger Menu](guides/logger.md) adds `loggerMenu` to a successful `config_snapshot` when enabled. This versioned field includes ordered items, metric input metadata and the completion-order setting. The optional Boolean `loggerMenu.showPoints` defaults to true. When enabled, `loggerMenu.scores` maps scored metric IDs to their current rate including the multiplier (`rate`), today's points row (`earned`) and a Boolean deadline gate (`dueBy`). Duration rates are per rounded minute. The phone updates `earned` from confirmed `metricPointsToday` values. Without the menu the response is unchanged. [Shortcut inputs](guides/build-your-own-shortcuts.md) are handled on the phone and do not add API keys.
 
 ## Recording values and responses
 

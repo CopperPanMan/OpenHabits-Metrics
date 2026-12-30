@@ -498,6 +498,12 @@ function prepareCache(s, now, input) {
         entry.value = item.value;
         changed = true;
       }
+      const score = cache.loggerMenu?.scores?.[item.metricID];
+      if (score && typeof score === "object" && Number.isFinite(item.metricPointsToday) &&
+          score.earned !== item.metricPointsToday) {
+        score.earned = item.metricPointsToday;
+        changed = true;
+      }
       const reminder = cache.reminderState?.byID?.[item.metricID];
       if (reminder && typeof reminder === "object" && !Array.isArray(reminder) &&
           typeof item.complete === "boolean" && reminder.complete !== item.complete) {
@@ -506,6 +512,15 @@ function prepareCache(s, now, input) {
       }
     }
 
+    // The header and every overlapping group should reflect the same reply.
+    if (cache.loggerMenu && Number.isFinite(response.todayPoints)) {
+      for (const reminder of Object.values(cache.reminderState?.byID || {})) {
+        if (reminder && typeof reminder === "object" && reminder.todayPoints !== response.todayPoints) {
+          reminder.todayPoints = response.todayPoints;
+          changed = true;
+        }
+      }
+    }
     // One write for all changed metrics.
     // Preserve the snapshot's original lastUpdated.
     if (changed) {
