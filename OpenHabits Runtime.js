@@ -759,7 +759,13 @@ async function checkLockoutCalendar(plan, s) {
   return plan;
 }
 
-async function saveUnlockExpiry(s, now, deadline) {
+// Locked already supplies the on-device list. Match whole names and use the
+// existing receiver during a staged upgrade, including older Locked builds.
+function calendarActionsReceiver(installed) {
+  const names = Array.isArray(installed) ? installed : String(installed ?? "").split(/\r\n?|\n/);
+  return names.some(x => String(x).trim() === "Calendar Alarms") ? "Calendar Alarms" : "Calendar Alarms Actions";
+}
+async function saveUnlockExpiry(s, now, deadline, installed) {
   const name = presetCalendarName(validateCache(s.read("lockoutCache.json")));
   const calendar = await lockoutCalendar(name, true);
   const event = new CalendarEvent();
@@ -771,7 +777,7 @@ async function saveUnlockExpiry(s, now, deadline) {
   event.notes = JSON.stringify([{
     alarmName: "Apps Unlocked Ends", status: "ON", reference: "end", offsetMin: 0,
     silenceAlarm: true, shortcutsOnTrigger: [{
-      name: "Calendar Alarms Actions",
+      name: calendarActionsReceiver(installed),
       input: [JSON.stringify({action:"open", operation:"home_screen"})]
     }]
   }]);
@@ -892,7 +898,7 @@ async function portableAppOpen(request, s, now, readEvents) {
     // appOpen has already committed the grant. An active session never gets
     // another calendarEnd, so reopening cannot duplicate the event or hooks.
     try {
-      await saveUnlockExpiry(s, now, result.calendarEnd);
+      await saveUnlockExpiry(s, now, result.calendarEnd, request.installedShortcutNames);
       result.runEngine = true;
     } catch (error) {
       result.notification += "\nNo automatic exit. " + error.message;

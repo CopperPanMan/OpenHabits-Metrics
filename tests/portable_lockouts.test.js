@@ -306,3 +306,20 @@ test('a named unlock requires an exact installed name, and only the first grant 
   assert.deepEqual(walk(locked,{installed:['OpenHabits'],opened}).calls.at(-1),['OpenHabits','[["water",1]]']);
   assert.doesNotMatch(JSON.stringify(locked),/Missing unlock shortcut|runUnlockShortcut|hasUnlockInput/);
 });
+
+test('expiry routes use the exact Calendar Alarms name and retain the existing Home Screen action',async()=>{
+  for (const [installed,expected] of [
+    ['Calendar Alarm Engine\nCalendar Alarms Actions\nCalendar Alarms','Calendar Alarms'],
+    [['Calendar Alarms','Calendar Alarms QR Scanner'],'Calendar Alarms'],
+    ['Calendar Alarms QR Scanner\r\nCalendar Alarms Actions','Calendar Alarms Actions'],
+    [undefined,'Calendar Alarms Actions']
+  ]) {
+    const d=device();
+    await d.choose();
+    const result=await d.run({...configured,installedShortcutNames:installed});
+    assert.equal(result.runEngine,true);
+    const [action]=JSON.parse(d.events[0].notes)[0].shortcutsOnTrigger;
+    assert.equal(action.name,expected);
+    assert.deepEqual(JSON.parse(action.input[0]),{action:'open',operation:'home_screen'});
+  }
+});
