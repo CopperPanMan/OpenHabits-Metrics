@@ -89,7 +89,7 @@
           'Selected day  ' + points(p.targetPointsDelta) + ' points',
           'Later days  ' + points(p.pointsDelta - p.targetPointsDelta) + ' points',
           'Total adjustment  ' + points(p.pointsDelta) + ' points',
-          c.streakAfter == null ? '' : 'Latest streak  ' + value(c.streakBefore) + ' → ' + c.streakAfter,
+          c.streakAfter == null ? '' : 'Current streak  ' + value(c.streakBefore) + ' → ' + c.streakAfter + (c.streakAfter === 1 ? ' day' : ' days'),
           ...p.warnings
         ].filter(Boolean).join('\n');
         $('editor').hidden = true;

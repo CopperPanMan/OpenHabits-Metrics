@@ -46,6 +46,8 @@ is an existing server contract, not a runtime success flag.
 
 Use `{"op":"app_open_v2","input":"","expiry":"1"}` from [Locked](shortcut-actions/Locked.md). Only the internal retry uses input `task_block`. For an evaluation, pass the returned `evaluatorInput` JSON directly to **lockouts**. Runtime reads the current preset from the configured calendar itself. Setup and manual sync check for one writable calendar when block rules exist. Background refresh and ordinary logging skip the check.
 
+The current build also sends `installedShortcutNames` as one name per line from Get My Shortcuts. Runtime uses the list locally for exact matching on the first grant. The list is never saved or posted. `unlockAction` is `none`, `run` or `run_with_input`. An absent optional action is silent. Only a configured name missing from the list adds a warning.
+
 Use expiry `1` when Calendar Alarm Engine is installed, otherwise `0`. On the first grant only, Runtime saves the timed event in the same calendar and returns `runEngine: true` after success. A failed write preserves local expiry and warns the user. Older `app_open` clients keep their existing event handling. [OpenHabits Blocker](shortcut-actions/OpenHabits%20Blocker.md) is an optional local shortcut with two Text commands, `block` and `allow`.
 
 ## Expected-preset registry

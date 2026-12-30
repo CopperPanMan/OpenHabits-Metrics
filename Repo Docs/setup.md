@@ -86,7 +86,7 @@ For app protection, add [Locked](shortcut-actions/Locked.md) and [Allowed](short
 
 1. Install Scriptable and open **Settings → File Bookmarks**. Create a bookmark named exactly **Shortcuts** pointing to **iCloud Drive/Shortcuts**.
 2. Run **OpenHabits** with no input on your unlocked iPhone. Approve the prompts to run scripts and access the bookmarked folder. The shortcut installs its embedded copies of **OpenHabits Runtime**, **OpenHabits Logger** and **lockouts** in Scriptable.
-3. Enter the **Web App ID** and **secret** from step 2. Choose **Test & Save**. OpenHabits checks the connection before saving and returns to the menu. The existing secret stays masked. Choose **Change secret** to replace it. A different Web App ID requires its own secret. Existing connections are reused. Choose **Settings** from the menu to change one.
+3. Enter the **Web App ID** and **secret** from step 2. Choose **Test & Save**. OpenHabits checks the connection before saving and returns to the menu. The saved secret is masked by default. Tap the eye to view it briefly. Choose **Change secret** to replace it. A different Web App ID requires its own secret. Existing connections are reused. Choose **Settings** from the menu to change one.
 4. Run **OpenHabits** again. The [starter configuration](../Examples/starter-config.json) includes a water check-in and a work timer. If the shared starter Sheet predates this update, import that JSON on a fresh copy and use the current bound scripts before continuing. Keep your personal configuration when upgrading an existing Sheet. If you use a different configuration, [enable your menu](guides/logger.md#enable-the-menu) and choose **Sync OpenHabits**.
 
 ## 5. Try logging

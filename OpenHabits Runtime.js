@@ -2,7 +2,7 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: blue; icon-glyph: code;
 
-const RUNTIME_VERSION = "2.2.0";
+const RUNTIME_VERSION = "2.2.1";
 
 // Clock alarms are scheduled to whole minutes. Advance both the calendar
 // event end and local access expiry so an alarm cannot precede local expiry.
@@ -868,9 +868,25 @@ async function portableAppOpen(request, s, now, readEvents) {
   }
   if (result.route === "allow") {
     result.runEngine = false;
-    // iOS can treat an empty dictionary entry as "has any value".
-    result.runUnlockShortcut = !!(result.calendarEnd && result.unlockShortcut?.trim());
-    result.hasUnlockInput = result.runUnlockShortcut && !!result.unlockInput;
+    // Keep this decision in Scriptable. Shortcuts can coerce a false flag
+    // or an empty value when reading a dictionary. Only a new grant with an
+    // exact, nonempty installed name can request a Run Shortcut action.
+    const name = result.calendarEnd ? result.unlockShortcut?.trim() : "";
+    result.unlockAction = "none";
+    if (name) {
+      const installed = request.installedShortcutNames;
+      // Old Locked builds check the name themselves. The new list is local
+      // to this request and is never included in the cache or a server call.
+      if (installed !== undefined && !String(installed).split(/\r\n?|\n/).includes(name)) {
+        result.notification += "\nMissing unlock shortcut: " + name;
+      } else {
+        result.unlockShortcut = name;
+        result.unlockAction = result.unlockInput ? "run_with_input" : "run";
+      }
+    }
+    // Retain the previous fields for devices partway through iCloud sync.
+    result.runUnlockShortcut = result.unlockAction !== "none";
+    result.hasUnlockInput = result.unlockAction === "run_with_input";
   }
   if (result.route === "allow" && result.calendarEnd && String(request.expiry) === "1") {
     // appOpen has already committed the grant. An active session never gets

@@ -211,7 +211,7 @@ test('optional helper gets only the final decision, and Dismiss never calls it',
   const block=walk(locked,{opened,evaluation:blocked,installed});
   assert.deepEqual(block.calls,[[helper,'block']]);
   assert.deepEqual(block.effects,['pausemusic','returntohomescreen','notification']);
-  assert.deepEqual(block.requests,[{op:'app_open_v2',input:'',expiry:'1'},'{}']);
+  assert.deepEqual(block.requests,[{op:'app_open_v2',input:'',expiry:'1',installedShortcutNames:installed.join('\n')},'{}']);
   const absent=walk(locked,{opened,evaluation:blocked,installed:[helper+' Test',engine+' Test']});
   assert.deepEqual(absent.calls,[]);
   assert.equal(absent.requests[0].expiry,'0');
@@ -235,9 +235,9 @@ test('optional helper gets only the final decision, and Dismiss never calls it',
 });
 
 test('temporary grants call the optional helper, Engine and configured hook on their own conditions',()=>{
-  const opened={route:'allow',calendarEnd:'date',runEngine:true,runUnlockShortcut:true,hasUnlockInput:true,unlockShortcut:'Reflect',unlockInput:'new'};
+  const opened={route:'allow',calendarEnd:'date',runEngine:true,unlockAction:'run_with_input',unlockShortcut:'Reflect',unlockInput:'new'};
   assert.deepEqual(walk(locked,{installed,opened}).calls,[[helper,'allow'],[engine,undefined],['Reflect','new']]);
-  assert.deepEqual(walk(locked,{installed,opened:{...opened,runEngine:false,hasUnlockInput:false,unlockInput:''}}).calls,
+  assert.deepEqual(walk(locked,{installed,opened:{...opened,runEngine:false,unlockAction:'run',unlockInput:''}}).calls,
     [[helper,'allow'],['Reflect',undefined]]);
   assert.deepEqual(walk(locked,{installed,opened:{route:'allow'}}).calls,[[helper,'allow']]);
   assert.deepEqual(walk(locked,{opened:{route:'allow'}}).calls,[]);
@@ -275,8 +275,34 @@ test('one-minute access with no hook never checks or warns about an empty shortc
   assert.equal(grant.route,'allow');
   assert.equal(grant.runUnlockShortcut,false);
   assert.equal(grant.hasUnlockInput,false);
-  const blank=walk(locked,{installed,opened:{...grant,unlockShortcut:' ',unlockInput:' '}});
+  assert.equal(grant.unlockAction,'none');
+  const blank=walk(locked,{installed,opened:{...grant,runUnlockShortcut:'true',hasUnlockInput:'true',unlockShortcut:' ',unlockInput:' '}});
   assert.equal(blank.effects.filter(x=>x==='notification').length,1);
   assert.ok(blank.calls.every(([name])=>name===helper||name===engine));
   assert.equal((await d.run(configured,12)).runUnlockShortcut,false);
+});
+
+test('a named unlock requires an exact installed name, and only the first grant can warn or run',async()=>{
+  for(const names of [installed,[helper,'Reflect Test'],[]]){
+    const d=device();
+    await d.choose();
+    const action=walk(locked,{installed:names}).requests[0];
+    const opened=await d.run(action,1);
+    const found=names.includes('Reflect');
+    assert.equal(opened.unlockAction,found?'run':'none');
+    assert.equal(opened.notification.includes('Missing unlock shortcut: Reflect'),!found);
+    assert.equal(walk(locked,{installed:names,opened}).calls.some(([name])=>name==='Reflect'),found);
+    const reentry=await d.run(action,2);
+    assert.equal(reentry.unlockAction,'none');
+    assert.doesNotMatch(reentry.notification,/Missing unlock/);
+    assert.ok(!JSON.stringify(d.files).includes('Reflect Test'));
+  }
+  const d=device();
+  d.snapshot.config.temporaryUnlocks.items[0].onUnlock={action:'log',metricID:'water',value:1};
+  d.snapshot.metricState.allByID.water={found:true};
+  await d.choose();
+  const opened=await d.run({...configured,installedShortcutNames:'Reflect\r\nOpenHabits'},1);
+  assert.equal(opened.unlockAction,'run_with_input');
+  assert.deepEqual(walk(locked,{installed:['OpenHabits'],opened}).calls.at(-1),['OpenHabits','[["water",1]]']);
+  assert.doesNotMatch(JSON.stringify(locked),/Missing unlock shortcut|runUnlockShortcut|hasUnlockInput/);
 });

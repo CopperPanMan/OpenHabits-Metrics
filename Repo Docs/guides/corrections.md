@@ -7,7 +7,7 @@ Use this when a habit happened earlier, an entry was wrong or a daily value shou
 1. Run **OpenHabits → Log Retroactively**. Choose **Earlier today**, **Yesterday** or another date. Use the timezone shown on screen.
 2. Select a menu item or individual metric. A group lets you review all its values together. Hidden items remain available. For a timer, enter the elapsed duration. This leaves running timers and pending intervals untouched.
 3. Choose an operation and enter the values. For timestamps, enter when the activity actually happened. Enter the actual calendar date for any group containing a timestamp. With a 5 a.m. cutoff, Tuesday at 1 a.m. counts toward Monday for the entire group. The preview shows both dates. For daily totals and erasures choose the tracking day directly. If a group includes a missed deadline, the preview explains which metric blocked it and saves nothing. To record the actual time on its own, select the timestamp under **All metrics**.
-4. **Preview changes**. Review the old and new values, latest streaks and the point adjustments for the selected day and later days. **Confirm correction** saves the entire group. Cancel or dismiss to leave your Sheet unchanged.
+4. **Preview changes**. Review the old and new values, current streaks and the point adjustments for the selected day and later days. **Confirm correction** saves the entire group. **Edit** restores the form with your entries and requires another preview. **Cancel** returns to the logger. The system close button exits. All three leave your Sheet unchanged.
 
 | Change | Effect |
 | --- | --- |
@@ -22,6 +22,8 @@ Select a metric cell under a date in the tracking tab, then choose **OpenHabits 
 For **Earlier today** on iPhone, OpenHabits can also clear a matching task alarm. It checks the edited metrics against a fresh snapshot and forwards only confirmed completions for the current tracking day. Older days, removals, previews and Sheet-only edits leave alarms alone. If refresh fails, the saved edit still counts. Check the Sheet before trying again.
 
 ## How recalculation works
+
+The current streak counts completed scheduled days. While today's tracking window is open, an unfinished day keeps yesterday’s streak active without adding a day or writing a zero. After carryover ends, a missed scheduled day breaks the run. An unscheduled day preserves it.
 
 The preview uses **your current configuration**. It recalculates each selected metric's scheduled streak and awards from the chosen date through the last tracking column. It applies only the differences from the stored metric points to daily totals and carries those adjustments into later cumulative totals. Earlier history, other metrics and unrelated adjustments stay in place.
 
