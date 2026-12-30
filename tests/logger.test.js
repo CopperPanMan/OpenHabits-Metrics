@@ -983,3 +983,17 @@ test('one-tap additive numbers keep earning on every tap and never mark an Add-o
   assert.equal(row.complete,false);
   assert.equal(f.post([['done',1]]).pointsDelta,0.5);
 });
+
+test('only earned positive totals and confirmed success banners use success feedback',()=>{
+  const {root,form}=pageContext();
+  const items=['2 pts','≈1 pt','-1 pt','≈-1 pt','+2 pts','2 pts/hr'].map((points,i)=>({
+    id:String(i),action:'log',name:'Example '+i,complete:true,prompts:[],points
+  }));
+  const show=banner=>vm.runInContext('('+api.showPage.toString()+')('+JSON.stringify({ready:true,fresh:true,items,banner})+')',form);
+  show('Synced just now.');
+  assert.equal(root.children[2].className,'earned');
+  assert.deepEqual(root.children[3].children.slice(0,6).map(b=>b.children[2].className),
+    ['reward earned','reward earned','reward','reward','reward','reward']);
+  show('Sync failed. Check your connection or Settings. Your saved menu is unchanged.');
+  assert.notEqual(root.children[2].className,'earned');
+});

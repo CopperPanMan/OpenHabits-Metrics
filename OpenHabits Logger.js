@@ -642,7 +642,7 @@ function showPage(model) {
     }
     root.append(el('p','Selected day  ' + delta(p.targetPointsDelta) + ' points'),
       el('p','Later days  ' + delta(p.pointsDelta-p.targetPointsDelta) + ' points'),
-      el('strong','Total adjustment  ' + delta(p.pointsDelta) + ' points'));
+      el('strong','Total adjustment  ' + delta(p.pointsDelta) + ' points',p.pointsDelta>0?'earned':''));
     for (const warning of p.warnings) root.append(el('p',warning));
     root.append(button('Confirm correction', () => send(true),'primary'),edit,discard);
   }
@@ -750,7 +750,7 @@ function showPage(model) {
       head.append(title,open);
     }
     root.replaceChildren(el('div', new Date().toLocaleDateString(undefined, {weekday: 'long', month: 'short', day: 'numeric'}), 'date'),head);
-    if (model.banner) root.append(el('p',model.banner));
+    if (model.banner) root.append(el('p',model.banner,['Synced just now.','Connected. Settings saved and menu refreshed.'].includes(model.banner)?'earned':''));
     if (model.preview) root.append(el('p', 'Preview menu · Logs go to your live Sheet.'));
     if (!model.ready) root.append(el('p', model.problem || 'Choose Sync OpenHabits to load your menu. Check OpenHabits settings if you are new here.'));
     else if (!model.fresh) root.append(el('p', 'Status out of date. Choose Sync OpenHabits to refresh completion.'));
@@ -775,7 +775,7 @@ function showPage(model) {
       const label = el('span', row.name, 'label');
       if (timer && row.logged) label.append(el('span',row.logged+' logged today','logged'));
       b.append(el('span', icon, 'icon'), label);
-      if (row.points) b.append(el('span', row.points, 'reward'));
+      if (row.points) b.append(el('span', row.points, row.complete && /^≈?\d/.test(row.points) && !row.points.includes('/') ? 'reward earned' : 'reward'));
       if (suffix) b.append(el('span', suffix, 'hint'));
       if (row.running) b.classList.add('running');
       if (row.complete) b.classList.add('complete');
@@ -798,8 +798,8 @@ const pageHTML = `<!doctype html><html lang="en"><head>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'">
 <style>
-:root{color-scheme:light dark;--bg:#f2f4f8;--fg:#141e2e;--sub:#526277;--line:#dce3ed;--paper:white;--accent:#0A4C91}
-@media(prefers-color-scheme:dark){:root{--bg:#0e141e;--fg:#f5f8ff;--sub:#aabbd1;--line:#303e52;--paper:#192434;--accent:#88bfff}}
+:root{color-scheme:light dark;--bg:#f2f4f8;--fg:#141e2e;--sub:#526277;--line:#dce3ed;--paper:white;--accent:#0A4C91;--success:#137146}
+@media(prefers-color-scheme:dark){:root{--bg:#0e141e;--fg:#f5f8ff;--sub:#aabbd1;--line:#303e52;--paper:#192434;--accent:#88bfff;--success:#73dfad}}
 *{box-sizing:border-box} [hidden]{display:none!important} body{margin:0;color:var(--fg);background:var(--bg);font:17px -apple-system,system-ui,sans-serif}
 /* Scriptable floats its close and share controls over the WebView.
    Keep all scrolling content below the host controls, even on subpages. */
@@ -824,7 +824,8 @@ button{cursor:pointer;min-height:50px;touch-action:manipulation} button:active{o
 .row:last-child{border:0}.label{flex:1;overflow-wrap:anywhere}.hint{font-size:15px;color:var(--sub)}
 .icon{color:var(--accent);width:22px;text-align:center;font-weight:650}.complete .label{color:var(--sub)}
 .reward{font-size:14px;color:var(--sub);font-variant-numeric:tabular-nums;text-align:right;max-width:45%;overflow-wrap:anywhere}
-.complete .reward{opacity:.8}
+.complete .icon,.earned,.p-change.good{color:var(--success)}
+.complete .reward{opacity:.88}
 .running .hint,.running .icon{color:var(--accent);font-weight:600}
 form input,textarea,.primary{border-radius:12px;margin-top:7px}form label{display:block;font-size:16px;font-weight:550;margin:16px 0}
 form input,textarea{font-weight:400;font-size:18px;border:1px solid var(--line)}textarea{min-height:100px;resize:vertical}
@@ -865,7 +866,7 @@ main{overflow-wrap:anywhere}input[type=date],input[type=time]{min-width:0;max-wi
 .p-info{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 9px;min-width:0}
 .p-info strong{font-size:22px;letter-spacing:-.7px;font-weight:650;overflow-wrap:anywhere}
 .p-change{white-space:nowrap}
-.p-change.good{color:var(--accent)}.p-change.bad{color:#b9513d}
+.p-change.bad{color:#b9513d}
 @media(prefers-color-scheme:dark){.p-change.bad{color:#ffa18e}}
 .progress .p-hero{background:linear-gradient(115deg,#083566,#0A4C91);color:#fff;--tone:#a6d3ff!important}
 .p-hero .p-arrow,.p-hero .p-change{color:#e5f2ff}
@@ -1172,7 +1173,7 @@ function progressPage(data,token,stats) {
     if (v===null)return el('span','p-change','');
     if(!v)return el('span','p-change','No change');
     const lower=pins().find(p=>p.metricID===row.id)?.lowerBetter;
-    const color=row.id===null?'':(v>0)!==!!lower?' good':' bad';
+    const color=(v>0)!==!!lower?' good':' bad';
     return el('span','p-change'+color,(v>0?'↑ ':'↓ ')+fmt(row,Math.abs(v)));
   }
   function series(row,m,large,select) {
