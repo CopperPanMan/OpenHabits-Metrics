@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <style>
+    [hidden]{display:none!important}
     body{font:15px/1.45 system-ui,sans-serif;color:#173534;margin:12px 18px}
     h2{font-size:21px;margin:0}p{margin:8px 0 14px}label{display:block;font-weight:600;padding:7px 0}
     button,select,input,textarea{box-sizing:border-box;width:100%;padding:10px;font:inherit;border-radius:8px;border:1px solid #bccccc;background:white;color:inherit}
@@ -16,7 +17,8 @@
   <input id="selection" type="hidden" value="<?= JSON.stringify(selection) ?>">
   <h2 id="name"></h2><p id="date"></p>
   <form id="editor">
-    <label>Change<select id="op"><option value="log">Log</option><option value="correct">Correct the daily value</option><option value="remove">Remove the daily value</option></select></label>
+    <label>Change<select id="op"><option value="log">Log using recording rules</option><option value="correct">Overwrite</option><option value="remove">Erase</option></select></label>
+    <label id="calendarField" hidden>Actual calendar date<input id="calendar" type="date"></label>
     <label id="field"><span id="label"></span><input id="value" required></label>
     <small id="help"></small>
     <button class="primary">Preview changes</button>
@@ -36,16 +38,19 @@
     $('name').textContent = cell.name;
     $('date').textContent = cell.day + ' · ' + cell.timezone + ' · Currently ' + value(cell.value);
     $('op').value = cell.value === '' ? 'log' : 'correct';
-    if (cell.additive) $('op').options[0].textContent = 'Add to the daily value';
+    $('calendar').value = cell.calendarDate;
     function render() {
       const remove = $('op').value === 'remove';
       $('field').hidden = remove;
+      $('calendarField').hidden = !timestamp || remove;
+      $('calendar').required = timestamp && !remove;
       $('value').disabled = remove;
       $('label').textContent = timestamp ? 'Actual completion time' : cell.type === 'duration' ? 'Duration (HH:MM:SS)' : 'Value';
       $('value').type = timestamp ? 'time' : 'text';
       $('value').value = $('op').value === 'correct' ? cell.value : '';
       $('help').textContent = remove ? 'This clears the entire daily value, including any additions.' :
-        timestamp && cell.extension ? 'Times before the ' + cell.extension + 'h cutoff belong to the following calendar morning.' : '';
+        timestamp ? 'Use the date and time when it happened. The preview shows the tracking day after carryover.' :
+        $('op').value === 'correct' ? 'Replace the entire daily value.' : cell.additive ? 'Adds to the current daily total.' : '';
     }
     $('op').onchange = render;
     render();
@@ -53,6 +58,7 @@
     function busy(active) {
       document.querySelectorAll('button,select').forEach(el => el.disabled = active);
       $('value').readOnly = active;
+      $('calendar').readOnly = active;
       $('message').textContent = active ? 'Checking the Sheet…' : '';
     }
     function fail(error) {
@@ -65,7 +71,10 @@
       event.preventDefault();
       const operation = $('op').value, input = $('value').value;
       request = {day:cell.day,operation,entries:[timestamp || operation === 'remove' ? [cell.id] : [cell.id,input]]};
-      if (timestamp && operation !== 'remove') request.time = input;
+      if (timestamp && operation !== 'remove') {
+        request.time = input;
+        request.calendarDate = $('calendar').value;
+      }
       busy(true);
       google.script.run.withFailureHandler(fail).withSuccessHandler(reply => {
         busy(false);
@@ -73,6 +82,8 @@
         token = reply.token;
         const p = reply.preview, c = p.changes[0];
         $('summary').textContent = [
+          p.actual ? p.actual + ' · ' + p.timezone : '',
+          'Tracking day ' + p.day,
           value(c.previous) + ' → ' + value(c.value),
           'Using current settings from ' + p.day + ' through ' + p.through + '.',
           'Selected day  ' + points(p.targetPointsDelta) + ' points',

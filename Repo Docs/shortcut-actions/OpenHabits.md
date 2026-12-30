@@ -52,109 +52,96 @@ Each row corresponds to one serialized action including **End If**. Names in bac
 | 6 | If | `ManualOrSettings` has any value | |
 | 7 | Run Script | Inline JavaScript with embedded bundle | `BootstrapRaw` |
 | 8 | Get Dictionary from Input | `BootstrapRaw` | `Bootstrap` |
-| 9 | Get Dictionary Value | `needsSetup` from `Bootstrap` | `needsSetup` |
-| 10 | Text | Literal `skip` | `SetupFlag` |
-| 11 | Set Variable | `SetupFlag` | `Setup` |
-| 12 | If | `needsSetup` is true | |
-| 13 | Set Variable | `SetupCheck` | `Setup` |
-| 14 | End If | | |
-| 15 | If | `SetupCheck` is not `v1:` | |
-| 16 | Set Variable | `SetupCheck` | `Setup` |
-| 17 | End If | | |
-| 18 | If | `Setup` is not `skip` | |
-| 19 | Get Dictionary Value | `webAppId` from `Bootstrap` | `CurrentID` |
-| 20 | Ask for Input | Web App ID as text, default `CurrentID` | `WebAppID` |
-| 21 | Ask for Input | Secret as text. Blank reuses only the same deployment's secret | `Secret` |
-| 22 | Dictionary | `op` = `configure`, `webAppId` = `WebAppID`, `secret` = `Secret` | `SetupRequest` |
-| 23 | Set Variable | `SetupRequest` | `Request` |
-| 24 | End If | | |
-| 25 | End If | | |
-| 26 | Run Script | `Request` | `PreparedRaw` |
-| 27 | Get Dictionary from Input | `PreparedRaw` | `Prepared` |
-| 28 | Set Variable | `Prepared` | `State` |
-| 29 | Get Dictionary Value | `vibrate` from `State` | `vibrate` |
-| 30 | If | `vibrate` is true | |
-| 31 | Vibrate Device | Once on a menu log, Save or opted-in QR scan, before opening a form or sending a recording | |
+| 9 | End If | | |
+| 10 | Run Script | `Request` | `PreparedRaw` |
+| 11 | Get Dictionary from Input | `PreparedRaw` | `Prepared` |
+| 12 | Set Variable | `Prepared` | `State` |
+| 13 | Get Dictionary Value | `vibrate` from `State` | `vibrate` |
+| 14 | If | `vibrate` is true | |
+| 15 | Vibrate Device | Once on a menu log, Save or opted-in QR scan, before opening a form or sending a recording | |
+| 16 | End If | | |
+| 17 | Get Dictionary Value | `route` from `State` | `route` |
+| 18 | If | `route` is `menu` | |
+| 19 | Get Dictionary Value | `menuURL` from `State` | `menuURL` |
+| 20 | Open URLs | `menuURL` | |
+| 21 | Stop This Shortcut | Foreground logger takes over | |
+| 22 | End If | | |
+| 23 | Get Dictionary Value | `timerHook` from `State` | `timerHook` |
+| 24 | If | `timerHook` is not empty | |
+| 25 | Get My Shortcuts | Use the names | `HookShortcuts` |
+| 26 | If | `HookShortcuts` names contain `timerHook` | |
+| 27 | Get Dictionary Value | `timerInput` from `State` | `timerInput` |
+| 28 | Run Shortcut | `timerHook` with `timerInput` as JSON text | |
+| 29 | Otherwise | | |
+| 30 | Show Notification | Missing timer shortcut and its name. Sound off | |
+| 31 | End If | | |
 | 32 | End If | | |
-| 33 | Get Dictionary Value | `route` from `State` | `route` |
-| 34 | If | `route` is `menu` | |
-| 35 | Get Dictionary Value | `menuURL` from `State` | `menuURL` |
-| 36 | Open URLs | `menuURL` | |
-| 37 | Stop This Shortcut | Foreground logger takes over | |
-| 38 | End If | | |
-| 39 | Get Dictionary Value | `timerHook` from `State` | `timerHook` |
-| 40 | If | `timerHook` is not empty | |
-| 41 | Get My Shortcuts | Use the names | `HookShortcuts` |
-| 42 | If | `HookShortcuts` names contain `timerHook` | |
-| 43 | Get Dictionary Value | `timerInput` from `State` | `timerInput` |
-| 44 | Run Shortcut | `timerHook` with `timerInput` as JSON text | |
-| 45 | Otherwise | | |
-| 46 | Show Notification | Missing timer shortcut and its name. Sound off | |
-| 47 | End If | | |
-| 48 | End If | | |
-| 49 | If | `route` is `record` | |
-| 50 | Get Dictionary Value | `url` from `State` | `recordURL` |
-| 51 | Get Dictionary Value | `recordBody` from `State` | `recordBody` |
-| 52 | Get Contents of URL | `recordURL` with `recordBody` | `recordReply` |
-| 53 | Text | `recordReply` | `recordText` |
-| 54 | Get Dictionary Value | `context` from `State` | `recordContext` |
-| 55 | Dictionary | `op` = `record_response`, `context` = `recordContext`, `response` = `recordText` | `recordRequest` |
-| 56 | Run Script | `recordRequest` | `recordResultRaw` |
-| 57 | Get Dictionary from Input | `recordResultRaw` | `recordResult` |
-| 58 | Set Variable | `recordResult` | `State` |
-| 59 | End If | | |
-| 60 | Get Dictionary Value | `needsSnapshot` from `State` | `needsSnapshot` |
-| 61 | If | `needsSnapshot` is true | |
-| 62 | Get Dictionary Value | `url` from `State` | `snapshotURL` |
-| 63 | Get Dictionary Value | `snapshotBody` from `State` | `snapshotBody` |
-| 64 | Get Contents of URL | `snapshotURL` with `snapshotBody` | `snapshotReply` |
-| 65 | Text | `snapshotReply` | `snapshotText` |
-| 66 | Get Dictionary Value | `context` from `State` | `snapshotContext` |
-| 67 | Dictionary | `op` = `snapshot_response`, `context` = `snapshotContext`, `response` = `snapshotText` | `snapshotRequest` |
-| 68 | Run Script | `snapshotRequest` | `snapshotResultRaw` |
-| 69 | Get Dictionary from Input | `snapshotResultRaw` | `snapshotResult` |
-| 70 | Set Variable | `snapshotResult` | `State` |
-| 71 | End If | | |
-| 72 | Get Dictionary Value | `runCalendarCleanup` from `State` | `runCalendarCleanup` |
-| 73 | If | `runCalendarCleanup` is true | |
-| 74 | Get My Shortcuts | Use their names for the check below | `Installed` |
-| 75 | Text | `Calendar Alarm Engine` | `EngineName` |
-| 76 | If | `Installed` names contain `EngineName` | |
-| 77 | Get Dictionary Value | `recordResponse` from `State` | `recordResponse` |
-| 78 | Run Shortcut | `EngineName` with `recordResponse` as a dictionary | |
-| 79 | End If | | |
-| 80 | End If | | |
-| 81 | Get Dictionary Value | `notification` from `State` | `notification` |
-| 82 | Text | `notification` | `Notice` |
-| 83 | If | `Notice` is not an empty text value | |
-| 84 | Show Notification | `Notice` with sound off | |
-| 85 | End If | | |
-| 86 | Get Dictionary Value | `updateNotion` from `State` | `updateNotion` |
-| 87 | If | `updateNotion` is true | |
-| 88 | Get Dictionary Value | `url` from `State` | `notionURL` |
-| 89 | Get Dictionary Value | `notionBody` from `State` | `notionBody` |
-| 90 | Get Contents of URL | `notionURL` with `notionBody` | `notionReply` |
-| 91 | End If | | |
-| 92 | Get Dictionary Value | `result` from `State` | `result` |
-| 93 | Stop and Output | `result` as a dictionary. If nowhere to output, do nothing | |
+| 33 | If | `route` is `record` | |
+| 34 | Get Dictionary Value | `url` from `State` | `recordURL` |
+| 35 | Get Dictionary Value | `recordBody` from `State` | `recordBody` |
+| 36 | Get Contents of URL | `recordURL` with `recordBody` | `recordReply` |
+| 37 | Text | `recordReply` | `recordText` |
+| 38 | Get Dictionary Value | `context` from `State` | `recordContext` |
+| 39 | Dictionary | `op` = `record_response`, `context` = `recordContext`, `response` = `recordText` | `recordRequest` |
+| 40 | Run Script | `recordRequest` | `recordResultRaw` |
+| 41 | Get Dictionary from Input | `recordResultRaw` | `recordResult` |
+| 42 | Set Variable | `recordResult` | `State` |
+| 43 | End If | | |
+| 44 | Get Dictionary Value | `needsSnapshot` from `State` | `needsSnapshot` |
+| 45 | If | `needsSnapshot` is true | |
+| 46 | Get Dictionary Value | `url` from `State` | `snapshotURL` |
+| 47 | Get Dictionary Value | `snapshotBody` from `State` | `snapshotBody` |
+| 48 | Get Contents of URL | `snapshotURL` with `snapshotBody` | `snapshotReply` |
+| 49 | Text | `snapshotReply` | `snapshotText` |
+| 50 | Get Dictionary Value | `context` from `State` | `snapshotContext` |
+| 51 | Dictionary | `op` = `snapshot_response`, `context` = `snapshotContext`, `response` = `snapshotText` | `snapshotRequest` |
+| 52 | Run Script | `snapshotRequest` | `snapshotResultRaw` |
+| 53 | Get Dictionary from Input | `snapshotResultRaw` | `snapshotResult` |
+| 54 | Set Variable | `snapshotResult` | `State` |
+| 55 | End If | | |
+| 56 | Get Dictionary Value | `runCalendarCleanup` from `State` | `runCalendarCleanup` |
+| 57 | If | `runCalendarCleanup` is true | |
+| 58 | Get My Shortcuts | Use their names for the check below | `Installed` |
+| 59 | Text | `Calendar Alarm Engine` | `EngineName` |
+| 60 | If | `Installed` names contain `EngineName` | |
+| 61 | Get Dictionary Value | `recordResponse` from `State` | `recordResponse` |
+| 62 | Run Shortcut | `EngineName` with `recordResponse` as a dictionary | |
+| 63 | End If | | |
+| 64 | End If | | |
+| 65 | Get Dictionary Value | `notification` from `State` | `notification` |
+| 66 | Text | `notification` | `Notice` |
+| 67 | If | `Notice` is not an empty text value | |
+| 68 | Show Notification | `Notice` with sound off | |
+| 69 | End If | | |
+| 70 | Get Dictionary Value | `updateNotion` from `State` | `updateNotion` |
+| 71 | If | `updateNotion` is true | |
+| 72 | Get Dictionary Value | `url` from `State` | `notionURL` |
+| 73 | Get Dictionary Value | `notionBody` from `State` | `notionBody` |
+| 74 | Get Contents of URL | `notionURL` with `notionBody` | `notionReply` |
+| 75 | End If | | |
+| 76 | Get Dictionary Value | `result` from `State` | `result` |
+| 77 | Stop and Output | `result` as a dictionary. If nowhere to output, do nothing | |
+
+## Home Screen icons
+
+Use the [Home Screen logger](Logger%20Template.md) for a fixed log or a form. Direct fixed logs start the native request without opening the menu.
 
 ## Timer behavior
 
 [Toggle Timer Template](Toggle%20Timer%20Template.md), QR codes and the foreground menu all send the same timer command. Runtime resolves the menu item locally, saves the transition and returns an optional configured hook for native execution. A start, an explicit no-op or a stop with uncertain prior time skips HTTP. A normal stop saves the interval before the hook and only clears it after a matching acknowledgment. Direct commands stay in Shortcuts unless a hook itself opens an app.
 
-## Historical recordings
+## Foreground and historical recordings
 
-Rebuild the shortcut to embed the updated Logger and Runtime. The 93 actions above stay in the same order. The Scriptable menu gathers the tracking day, a metric or group, the operation and any inputs. It calls this shortcut twice only when the user confirms.
+On first use and in **Settings**, Scriptable shows one connection form. **Test & Save** verifies the web app and refreshes the local snapshot. The secret stays masked. **Sync OpenHabits** in the menu returns to the updated list. The background commands still use native POST actions. [Progress](../guides/progress.md) reads history only when opened.
 
 | Step | Native actions above | Behavior |
 | --- | --- | --- |
-| Open menu | 1–38 | Manual launch updates the embedded scripts. Choose **Log Retroactively** in Scriptable. |
-| Preview | 1–28, 49–59 | Runtime prepares `correction_preview`. The existing POST and response actions pass the preview through unchanged. |
-| Return | 92–93 | Output the preview dictionary to the existing WebView. Cancel or dismiss to stop. |
-| Confirm | 1–28, 49–59 | Send `correction_apply` with the same request and its one-use token. |
-| Refresh | 60–71 | Request the current snapshot only after a confirmed correction. |
-| Check tasks | 72–80 | For a log or correction on the current tracking day, send only the edited metrics confirmed complete in the fresh snapshot to Calendar Alarm Engine. Skip older days, removals and failed refreshes. |
-| Finish | 81–93 | Show and return the saved correction. Timer hooks and Notion writes stay off. |
+| Open menu | 1–22 | Manual launch updates the embedded scripts. Choose **Log Retroactively** in Scriptable. |
+| Preview | In Scriptable | Read `correction_preview` in the foreground. Review the actual timestamp and resolved tracking day. Cancel or dismiss to stop. |
+| Confirm | 1–12, 33–43 | Send `correction_apply` with the original inputs, resolved day and one-use token. |
+| Refresh | 44–55 | Request the current snapshot only after a confirmed correction. |
+| Check tasks | 56–64 | Forward newly confirmed completions for the current day only. Skip older days, erasures and failed refreshes. |
+| Finish | 65–77 | Show and return the saved correction. Timer hooks and Notion writes stay off. |
 
 See [correction setup and device checks](../guides/corrections.md). No changes are required to personal timer or metric shortcuts.
 

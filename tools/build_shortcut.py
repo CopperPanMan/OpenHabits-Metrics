@@ -239,11 +239,11 @@ def workflow(test=False, timer_id=None, allowed=False, locked=False):
         when(value("runEngine", opened, "RunEngine"))
         call("Calendar Alarm Engine")
         end()
+        when(value("runUnlockShortcut", opened, "RunUnlockShortcut"))
         target = value("unlockShortcut", opened, "UnlockShortcut")
-        when(target, 100)
         when(names, 99, inline(target, "String"))
+        when(value("hasUnlockInput", opened, "HasUnlockInput"))
         payload = value("unlockInput", opened, "UnlockInput")
-        when(payload, 100)
         call(target, payload)
         otherwise()
         call(target)
@@ -319,29 +319,10 @@ def workflow(test=False, timer_id=None, allowed=False, locked=False):
     raw = add("gettext", "InputText", WFTextActionText=inline(incoming, "String"))
     setvar("Request", add("dictionary", "InitialRequest", WFItems=fields({"op": "begin", "input": raw})))
     prefixed = add("gettext", "SetupCheck", WFTextActionText=inline(raw, "String", "v1:"))
-    matched = add("text.match", "ManualOrSettings", WFInput=attachment(prefixed),
+    matched = add("text.match", "ManualOrSettings", WFInput=attachment(prefixed), text=inline(prefixed, "String"),
                   WFMatchTextPattern=r'^v1:\s*(?:\{\s*"action"\s*:\s*"settings"\s*\})?\s*$')
     when(matched, 100)
-    boot = run("Bootstrap")
-    needed = value("needsSetup", boot)
-    # Avoid a multiple-condition predicate, which serializes differently by OS.
-    setup = add("gettext", "SetupFlag", WFTextActionText="skip")
-    setvar("Setup", setup)
-    when(needed)
-    setvar("Setup", prefixed)
-    end()
-    when(prefixed, 5, "v1:")
-    setvar("Setup", prefixed)
-    end()
-    when("Setup", 5, "skip")
-    default_id = value("webAppId", boot, "CurrentID")
-    web_id = add("ask", "WebAppID", WFInputType="Text", WFAskActionPrompt="OpenHabits Web App ID",
-                 WFAskActionDefaultAnswer=inline(default_id, "String"))
-    secret = add("ask", "Secret", WFInputType="Text",
-                 WFAskActionPrompt="OpenHabits secret. Leave blank to keep it for this deployment.")
-    setvar("Request", add("dictionary", "SetupRequest", WFItems=fields(
-        dict(op="configure", webAppId=web_id, secret=secret))))
-    end()
+    run("Bootstrap")
     end()
 
     setvar("State", run("Prepared", "Request"))

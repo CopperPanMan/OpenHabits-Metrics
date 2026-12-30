@@ -69,6 +69,8 @@ test('only the first grant saves an expiry, using the actual minute and existing
   const grant=await d.run(configured);
   assert.equal(grant.runEngine,true);
   assert.equal(grant.unlockShortcut,'Reflect');
+  assert.equal(grant.runUnlockShortcut,true);
+  assert.equal(grant.hasUnlockInput,false);
   const event=d.events[0];
   assert.equal(event.calendar.title,mode.title);
   assert.equal(event.isAllDay,false);
@@ -233,9 +235,9 @@ test('optional helper gets only the final decision, and Dismiss never calls it',
 });
 
 test('temporary grants call the optional helper, Engine and configured hook on their own conditions',()=>{
-  const opened={route:'allow',calendarEnd:'date',runEngine:true,unlockShortcut:'Reflect',unlockInput:'new'};
+  const opened={route:'allow',calendarEnd:'date',runEngine:true,runUnlockShortcut:true,hasUnlockInput:true,unlockShortcut:'Reflect',unlockInput:'new'};
   assert.deepEqual(walk(locked,{installed,opened}).calls,[[helper,'allow'],[engine,undefined],['Reflect','new']]);
-  assert.deepEqual(walk(locked,{installed,opened:{...opened,runEngine:false,unlockInput:''}}).calls,
+  assert.deepEqual(walk(locked,{installed,opened:{...opened,runEngine:false,hasUnlockInput:false,unlockInput:''}}).calls,
     [[helper,'allow'],['Reflect',undefined]]);
   assert.deepEqual(walk(locked,{installed,opened:{route:'allow'}}).calls,[[helper,'allow']]);
   assert.deepEqual(walk(locked,{opened:{route:'allow'}}).calls,[]);
@@ -259,4 +261,22 @@ test('portable builds have complete readouts, resolvable variables and no device
     }
     assert.equal(groups.length,0);
   }
+});
+
+test('one-minute access with no hook never checks or warns about an empty shortcut', async()=>{
+  const d=device();
+  const choice=d.snapshot.config.temporaryUnlocks.items[0];
+  choice.name='1 Minute';
+  choice.waitSeconds=10;
+  choice.accessMinutes=2; // Whole-minute cutoff, as configured for this label.
+  delete choice.onUnlock;
+  await d.choose();
+  const grant=await d.run(configured,11);
+  assert.equal(grant.route,'allow');
+  assert.equal(grant.runUnlockShortcut,false);
+  assert.equal(grant.hasUnlockInput,false);
+  const blank=walk(locked,{installed,opened:{...grant,unlockShortcut:' ',unlockInput:' '}});
+  assert.equal(blank.effects.filter(x=>x==='notification').length,1);
+  assert.ok(blank.calls.every(([name])=>name===helper||name===engine));
+  assert.equal((await d.run(configured,12)).runUnlockShortcut,false);
 });

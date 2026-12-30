@@ -547,6 +547,13 @@ function handleApiRequestWithContext_(request) {
   key = request.key;
   requestTimezone = request.timezone || '';
   requestClientNow = request.clientNow || '';
+  if (key === 'progress_snapshot') {
+    try {
+      return respondJson_(openHabitsProgress_(currentTimeStamp));
+    } catch (e) {
+      return respondJson_({ok:false,errors:['Could not read progress. Check the tracking date headers and metric IDs.']});
+    }
+  }
   if (key === 'correction_preview' || key === 'correction_apply') {
     return respondJson_(recordingCorrection_(request.rawBody.data, key === 'correction_apply'));
   }
@@ -644,6 +651,77 @@ function handleApiRequestWithContext_(request) {
   }
 
   return respondText_('Unsupported key: ' + key);
+}
+
+// One bounded, authenticated read for Progress. Exclude the partial tracking
+// day. The previous range is needed for the 30-day comparison. Never call
+// ensureTodayColumn_, a recording path or a lockout refresh here.
+function openHabitsProgress_(now) {
+  loadSettings('progress_snapshot');
+  var config = getAppConfig(), zone = Session.getScriptTimeZone();
+  var today = getEffectiveDayKey_(now, lateExtensionHours);
+  var days = [], index = Object.create(null);
+  for (var i = 60; i > 0; --i) {
+    var key = new Date(Date.parse(today + 'T00:00:00Z') - i*86400000).toISOString().slice(0,10);
+    index[key] = days.length;
+    days.push(key);
+  }
+  var last = sheet1.getLastColumn(), start = Math.max(dataStartColumn, last - 60);
+  var width = last - start + 1, grid = [], columns = [];
+  if (width > 0) {
+    // Only transfer explicitly projected values to the client. Never return
+    // arbitrary cells, formulas, note contents or configuration secrets.
+    var maxRow = Object.keys(taskIdRowMap).reduce(function (n,id) {
+      return Math.max(n,taskIdRowMap[id]);
+    },1);
+    grid = sheet1.getRange(1,start,maxRow,width).getValues();
+    var previous = '';
+    grid[0].forEach(function(header,col) {
+      var d = header instanceof Date ? header : new Date(header);
+      if (!header || !isFinite(+d)) throw new Error('Invalid header.');
+      var day = getEffectiveDayKey_(d,lateExtensionHours);
+      if (previous && day <= previous) throw new Error('Duplicate or unsorted date.');
+      previous = day;
+      if (day in index) columns.push([index[day],col]);
+    });
+  }
+  function series(id, type) {
+    var values = days.map(function(){return null;});
+    var row = taskIdRowMap[id];
+    if (!Number.isInteger(row) || !grid.length) return values;
+    var displayed;
+    columns.forEach(function(pair) {
+      var v = grid[row-1][pair[1]], n;
+      if (v === '' || v == null) return;
+      if (type === 'duration') {
+        if (v instanceof Date) {
+          // Sheets can expose formatted durations as a Date, especially
+          // under 24 hours. Use the cumulative hour display for these cells.
+          displayed = displayed || sheet1.getRange(row,start,1,width).getDisplayValues()[0];
+          v = displayed[pair[1]];
+        }
+        n = parseStoredDurationForAdd_(v);
+      } else if (type === 'number') n = parseStrictNumber_(v);
+      else n = 1; // completion presence, including private text and timestamps
+      if (Number.isFinite(n)) values[pair[0]] = n;
+    });
+    return values;
+  }
+  var progress = config.loggerMenu && config.loggerMenu.progress;
+  var metrics = config.metricSettings.map(function(m) {
+    var kind = m.dataType === 'duration' ? 'duration' :
+      m.dataType === 'number' && m.inputMode !== 'completion' ?
+        (m.recordType === 'add' ? 'sum' : 'average') : 'days';
+    var item = {id:m.metricID, name:m.displayName || m.metricID, kind:kind,
+      values:series(m.metricID,kind === 'days' ? 'presence' : m.dataType)};
+    if (m.points && m.points.pointsID) item.points = series(m.points.pointsID,'number');
+    return item;
+  });
+  return {ok:true, version:1, generatedAtISO:now.toISOString(), timezone:zone, days:days,
+    totals:series(dailyPointsID,'number'), metrics:metrics,
+    pins:progress && Array.isArray(progress.pins) ? progress.pins.map(function(p) {
+      return {metricID:p.metricID,lowerBetter:p.lowerBetter === true};
+    }) : null};
 }
 
 function doGet(e) {

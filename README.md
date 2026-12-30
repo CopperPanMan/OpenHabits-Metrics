@@ -26,6 +26,8 @@ A metric can be:
 
 On your iPhone, the **OpenHabits** Apple shortcut opens a [configurable menu](Repo%20Docs/guides/logger.md) for one-tap entries, grouped check-ins and timers. It also accepts [input from other shortcuts](Repo%20Docs/guides/build-your-own-shortcuts.md), so you can log from a QR code, an NFC automation or your own Home Screen shortcuts.
 
+Open [Progress](Repo%20Docs/guides/progress.md) to compare points and pinned metrics over the last 7, 14 or 30 completed tracking days. Tap a chart to see individual daily values. Progress reads the same daily cells as your Google Sheets charts.
+
 Selected metrics can also sync with Notion. Complete one in Notion and OpenHabits can record it in Sheets; log it via iPhone and the corresponding Notion item can update too.
 
 Depending on how a metric is configured, OpenHabits can also:

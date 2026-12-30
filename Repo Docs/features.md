@@ -5,6 +5,7 @@ Finish the [setup demos](setup.md#5-try-logging), then choose the features you w
 | I want to… | Guide |
 | --- | --- |
 | Use one optional menu for check-ins, timers and custom shortcuts | [OpenHabits logger](guides/logger.md) |
+| Compare completed weeks or inspect daily points on iPhone | [Progress dashboard](guides/progress.md) |
 | Send values, launch check-ins or generate timer commands | [Build your own shortcuts](guides/build-your-own-shortcuts.md) |
 | Track tasks, numbers, text, or timestamps; log several things together | [Create and log metrics](guides/metrics.md) |
 | Toggle a timer from a Home Screen icon, QR code or the menu | [Track time](guides/timers.md) |

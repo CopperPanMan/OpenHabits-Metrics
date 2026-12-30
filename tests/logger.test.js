@@ -433,7 +433,7 @@ async function runSheet({request = 'v1:', finish, feedback, choose, reply,
   const fm = {
     bookmarkedPath: () => 'Shortcuts', joinPath: (a,b) => a+'/'+b, documentsDirectory: () => 'Scriptable',
     fileExists: file => /settings|lockoutCache/.test(file), isFileDownloaded: () => true, fileName: p=>p,
-    readString: () => JSON.stringify(p.cache),
+    readString: file => JSON.stringify(file.endsWith("settings.json") ? p.files["settings.json"] : p.cache),
     writeString: (file,value) => p.store.write(file.split('/').pop(),JSON.parse(value))
   };
   class CallbackURL {
@@ -580,15 +580,13 @@ test('warnings use notifications and direct cancel dismisses with no feedback, b
   assert.deepEqual(cancel.events,closed);
 });
 
-test('custom shortcuts, settings, sync and timer actions never wait on a results page or vibrate', async () => {
-  for (const [choose,status] of [[r=>tap(rowAt(r,5))],[r=>tap(r.children.at(-1))],
-    [r=>tap(r.children.at(-2)),/No new snapshot/],[r=>tap(rowAt(r,4))]]) {
+test('custom shortcuts and timer actions never wait on a results page or vibrate', async () => {
+  for (const choose of [r=>tap(rowAt(r,5)),r=>tap(rowAt(r,4))]) {
     const result = await runSheet({choose,feedback:true});
     assert.deepEqual(result.events,closed);
     assert.equal(result.root.children.length,0);
     assert.ok(result.calls.every(([,input])=>!String(input).includes('"vibrate":true')));
-    if (status) assert.match(result.notifications[0][1],status);
-    else assert.deepEqual(result.notifications,[]);
+    assert.deepEqual(result.notifications,[]);
   }
 });
 
@@ -597,7 +595,7 @@ test('closing the Scriptable sheet without Save exits without any callback', asy
   const fm = {
     bookmarkedPath: () => 'Shortcuts', joinPath: (a,b) => a+'/'+b, documentsDirectory: () => 'Scriptable',
     fileExists: file => /settings|lockoutCache/.test(file), isFileDownloaded: () => true, fileName: p=>p,
-    readString: () => JSON.stringify(p.cache)
+    readString: file => JSON.stringify(file.endsWith("settings.json") ? p.files["settings.json"] : p.cache)
   };
   const calls = [];
   class WebView {
@@ -671,4 +669,97 @@ test('a missed deadline is quiet for grouped and single entries, but genuine fai
     assert.equal(api.failures([['floss']],{ok:true,metricsByID:rows}).length,1);
   }
   assert.equal(api.failures([['floss']],{ok:false,metricsByID:[skip]}).length,1);
+});
+
+test('manual sync and settings return to the same menu, and a cancelled page ends cleanly',async()=>{
+  const p=phone();
+  const steps=[{action:'sync'},{action:'settings'},{action:'progress'},null],banners=[];
+  p.choose=m=>{banners.push(m.banner);return steps.shift();};
+  p.sync=()=>api.refreshMenu(p.store,p.files['settings.json'],null,async()=>p.cache);
+  p.settings=async()=>true;
+  p.progress=async()=>true;
+  await api.dispatch(null,p);
+  assert.deepEqual(banners,[undefined,'Synced just now.','Connected. Settings saved and menu refreshed.','']);
+  assert.deepEqual(p.writes,['lockoutCache.json']);
+  assert.deepEqual(p.calls,[]);
+  const q=phone();
+  q.sync=async()=>{throw Error('offline');};
+  q.choose=m=>{if(!m.banner)return {action:'sync'};assert.match(m.banner,/Sync failed/);};
+  await api.dispatch(null,q);
+  assert.equal(q.writes.length,0);
+});
+
+test('Test & Save reuses a secret only on its own deployment and retains settings on failure',async()=>{
+  const p=phone(),before=p.files['settings.json'];
+  assert.equal(api.candidateSettings(before,{id:'test',reuse:true}).openHabitsSecret,before.openHabitsSecret);
+  assert.throws(()=>api.candidateSettings(before,{id:'new',reuse:true}));
+  const next=api.candidateSettings(before,{id:'https://script.google.com/macros/s/test2/exec',secret:'changed'});
+  assert.equal(next.webAppId,'test2');
+  await assert.rejects(api.refreshMenu(p.store,before,next,async()=>({ok:false})));
+  assert.equal(p.writes.length,0);
+  await api.refreshMenu(p.store,before,next,async()=>p.cache);
+  assert.deepEqual(p.writes,['settings.json','lockoutCache.json']);
+  assert.equal(p.files['settings.json'].openHabitsSecret,'changed');
+});
+
+test('preview stays in the foreground and only the confirmed token uses the native write path',async()=>{
+  const p=phone(),req={calendarDate:'2026-12-02',time:'01:00',operation:'log',entries:[['floss']]};
+  p.preview=async request=>({ok:true,preview:{day:'2026-12-01',changes:request.entries},token:'once'});
+  p.review=async()=>false;
+  await api.correctRecording(p,req);
+  assert.equal(p.calls.length,0);
+  p.review=async()=>true;
+  p.run=async(name,data)=>{p.calls.push(JSON.parse(data));return {ok:true,applied:true};};
+  await api.correctRecording(p,req);
+  assert.deepEqual(p.calls,[{action:'correction_apply',request:{...req,day:'2026-12-01'},token:'once'}]);
+  p.preview=async()=>({ok:false,errors:['Nothing to change']});
+  await assert.rejects(api.correctRecording(p,req),/Nothing to change/);
+  assert.equal(p.calls.length,1);
+});
+
+test('progress pins survive editor changes and are validated separately from the protection cache',()=>{
+  const cfg={version:1,items:plain(items),progress:{pins:[{metricID:'water',lowerBetter:true}]}};
+  const f=setup(cfg);
+  assert.equal(f.context.openHabitsValidateConfig_(f.config).ok,true);
+  assert.equal(f.post(null,'config_snapshot').loggerMenu.progress,undefined);
+  assert.deepEqual(f.post(null,'progress_snapshot').pins,cfg.progress.pins);
+  const editor=loadEditor();
+  editor.setState({loggerMenu:plain(cfg),metricSettings:plain(metrics)});
+  const state=editor.getState();
+  editor.setMetricId(state.metricSettings.find(m=>m.metricID==='water'),'cups');
+  assert.equal(state.loggerMenu.progress.pins[0].metricID,'cups');
+  f.config.loggerMenu.progress.pins.push({metricID:'water'});
+  assert.equal(f.context.openHabitsValidateConfig_(f.config).ok,false);
+});
+
+test('losing an idle WebView exits quietly without creating a write or a notification',async()=>{
+  const p=phone(),events=[];
+  const fm={bookmarkedPath:()=>'Shortcuts',joinPath:(a,b)=>a+'/'+b,documentsDirectory:()=>'Scriptable',
+    fileExists:file=>/settings|lockoutCache/.test(file),isFileDownloaded:()=>true,fileName:x=>x,
+    readString:file=>JSON.stringify(file.endsWith('settings.json')?p.files['settings.json']:p.cache)};
+  const c=vm.createContext({FileManager:{iCloud:()=>fm},
+    WebView:class{loadHTML(){} present(){return new Promise(()=>{});}
+      async evaluateJavaScript(){throw Error('The web view was terminated by the system.');}},
+    Notification:class{schedule(){events.push(this.body);}},
+    CallbackURL:class{open(){events.push('write');}},
+    Script:{complete(){events.push('complete');}},args:{queryParameters:{request:'v1:'}}});
+  await vm.runInContext('(async()=>{'+logger+'})()',c);
+  assert.deepEqual(events,['complete']);
+});
+
+test('settings form never injects a saved secret and changing the deployment switches off reuse',()=>{
+  const {root,form,results}=pageContext();
+  vm.runInContext('('+api.showPage.toString()+')({setup:{id:"old",saved:true}})',form);
+  const f=root.children.at(-1),id=f.children[0].children[0],secret=f.children[1].children[0];
+  assert.equal(secret.type,'password');
+  assert.equal(secret.disabled,true);
+  assert.equal(secret.value,'');
+  id.value='new';
+  id.oninput();
+  assert.equal(secret.disabled,false);
+  assert.equal(secret.required,true);
+  secret.value='changed';
+  f.onsubmit({preventDefault(){}});
+  assert.deepEqual(results,[{id:'new',secret:'changed',reuse:false}]);
+  assert.equal(secret.value,'');
 });

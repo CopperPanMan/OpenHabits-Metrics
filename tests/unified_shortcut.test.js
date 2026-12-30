@@ -266,11 +266,15 @@ test('generated workflow routes setup, foreground, sync, logging and hooks witho
     assert.fail('missing output');
   }
   const setup = await run('');
-  assert.deepEqual(setup.effects,['install','ask','ask','config_snapshot','notice']);
-  assert.equal(setup.result.cacheOK,1);
+  assert.deepEqual(setup.effects,['install','scriptable:///run/OpenHabits%20Logger?request=v1%3A&tap=1']);
+  const connection=await d.run({op:'configure',webAppId:credentials.webAppId,secret:credentials.openHabitsSecret});
+  const snapshot=f.post(null,'config_snapshot');
+  snapshot.lastUpdated=now.toISOString();
+  snapshot.virtualDay.timezoneOffsetRFC2822=runtime.offset(now);
+  await d.finish('snapshot_response',connection,snapshot);
   const manual=await run('');
   assert.deepEqual(manual.effects,['install','scriptable:///run/OpenHabits%20Logger?request=v1%3A&tap=1']);
-  assert.deepEqual((await run('{"action":"settings"}')).effects,setup.effects);
+  assert.deepEqual((await run('{"action":"settings"}')).effects,['install','scriptable:///run/OpenHabits%20Logger?request='+encodeURIComponent('v1:{"action":"settings"}')+'&tap=1']);
   assert.deepEqual((await run('fetch_new_cache')).effects,[]);
   const log=await run('{"action":"submit","entries":[["water",1]],"vibrate":true}');
   assert.deepEqual(log.effects.filter(v=>v!=='notice'),['vibrate','record_metric_iOS','cleanup','update_metric_notion']);
@@ -281,8 +285,8 @@ test('generated workflow routes setup, foreground, sync, logging and hooks witho
   assert.deepEqual((await run('{"op":"configure"}')).effects,['notice']);
   assert.equal(f.get('water'),2);
   assert.deepEqual((await run('{"action":"log","id":"glass","vibrate":true}')).effects,
-    ['vibrate','scriptable:///run/OpenHabits%20Logger?request='+
-      encodeURIComponent('v1:{"action":"log","id":"glass"}')+'&tap=1']);
+    ['vibrate','record_metric_iOS','cleanup','update_metric_notion']);
+  assert.equal(f.get('water'),3);
   const menu=d.files['lockoutCache.json'].loggerMenu;
   menu.metrics.push({metricID:'work_time',dataType:'duration'});
   const work={id:'work', action:'timer',metricID:'work_time',onStart:'Start focus',onStop:'Stop focus',hidden:true};
@@ -386,4 +390,25 @@ test('a late keep-first timestamp is skipped without retrying, clearing or synci
     const error=await d.finish('record_response',single,{ok:true,metricsByID:rows});
     assert.match(error.notification,/Check the Sheet/);
   }
+});
+
+test('a hidden one-tap group stays native, and any prompt sends the entire group to one form',async()=>{
+  const d=device();
+  const fields=[{metricID:'time'},{metricID:'done'},{metricID:'qty',value:0}];
+  const menu={version:1,items:[{id:'group',action:'log',hidden:true,fields}],metrics:[
+    {metricID:'time',dataType:'timestamp'},
+    {metricID:'done',dataType:'number',inputMode:'completion'},
+    {metricID:'qty',dataType:'number'}]};
+  d.files['lockoutCache.json']={loggerMenu:menu};
+  const command={action:'log',id:'group',vibrate:true};
+  const auto=await d.start(command);
+  assert.equal(auto.route,'record');
+  assert.equal(auto.vibrate,true);
+  assert.deepEqual(JSON.parse(auto.recordBody).data,[['time'],['done',1],['qty',0]]);
+  delete fields[2].value;
+  const prompted=await d.start(command);
+  assert.equal(prompted.route,'menu');
+  assert.equal(prompted.vibrate,true);
+  assert.equal(prompted.recordBody,undefined);
+  assert.doesNotMatch(prompted.menuURL,/vibrate|test-secret/);
 });

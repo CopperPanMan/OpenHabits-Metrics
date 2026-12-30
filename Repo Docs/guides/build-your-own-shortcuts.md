@@ -23,7 +23,7 @@ To try these examples, add **Text** to a new Apple Shortcut, paste one input bel
 
 A metric array uses the **Metric ID** from the Sheet. A command targeting an item uses its **Menu Item ID** from [Logger Menu](logger.md). For example, the timer item `work` may refer to the metric `time_working`. Changing a menu label or its position keeps its command valid. The examples are illustrative. Use your own IDs.
 
-A **metric array** goes directly to the Sheet and returns the recording response. A **menu command** resolves a synced item by ID, including hidden items. The `log` and `shortcut` commands open the foreground logger and may return before a form is submitted. Settings, sync and timer commands run inside OpenHabits.
+A **metric array** goes directly to the Sheet and returns the recording response. A **menu command** resolves a synced item by ID, including hidden items. The [Home Screen logger](../shortcut-actions/Logger%20Template.md) sends `log`. Groups with only timestamps, completions or fixed inputs use the native recording path. Prompts, Settings and `shortcut` commands open the foreground logger and can return before a form is submitted. Direct sync and timer commands stay in Shortcuts.
 
 A direct timer command uses the same state as its menu item. Use `start_overwrite` only at a known session boundary. It retains completed pending seconds. The optional [timer template](timers.md) takes a plain `start`, `stop`, `toggle` or `start_overwrite` as input. When tapped without input, it sends `toggle`.
 
