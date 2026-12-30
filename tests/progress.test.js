@@ -101,3 +101,27 @@ test('the dashboard caches a valid projection locally, scopes it by deployment a
   assert.ok(posts.every(post=>post.key==='progress_snapshot'));
   assert.doesNotMatch([...pages,...updates,...storage.values()].join(''),/local-secret|do not return/);
 });
+
+test('comparison separates number of logged days from amount per logged day, including zero',()=>{
+  const m=client().progressStats({kind:'duration',values:[null,3600,0,1800,null,1800]},3);
+  assert.equal(m.previousCount,2);
+  assert.equal(m.count,2);
+  assert.equal(m.previousAverage,1800);
+  assert.equal(m.average,1800);
+  const empty=client().progressStats({kind:'sum',values:[null,null,0,1]},2);
+  assert.equal(empty.previousAverage,null);
+  assert.equal(empty.average,0.5);
+});
+
+test('home chart only uses seven completed days from a local cache on this deployment',()=>{
+  const snapshot=history().post(null,'progress_snapshot');
+  const cache={deployment:'mine',snapshot};
+  const c=client({FileManager:{local:()=>({libraryDirectory:()=>'',joinPath:()=>'',fileExists:()=>true,
+    readString:()=>JSON.stringify(cache)})}});
+  const settings={webAppId:'mine'};
+  assert.deepEqual(c.menuWeek(settings,'2026-12-30'),snapshot.totals.slice(-7));
+  assert.equal(c.menuWeek(settings,'2026-12-31'),null);
+  assert.equal(c.menuWeek({webAppId:'other'},'2026-12-30'),null);
+  snapshot.totals.fill(null);
+  assert.equal(c.menuWeek(settings,'2026-12-30'),null);
+});

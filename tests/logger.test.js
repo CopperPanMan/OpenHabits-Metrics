@@ -750,7 +750,7 @@ test('losing an idle WebView exits quietly without creating a write or a notific
 test('settings form never injects a saved secret and changing the deployment switches off reuse',()=>{
   const {root,form,results}=pageContext();
   vm.runInContext('('+api.showPage.toString()+')({setup:{id:"old",saved:true}})',form);
-  const f=root.children.at(-1),id=f.children[0].children[0],secret=f.children[1].children[0];
+  const f=root.children.at(-1),id=f.children[0].children[0],secret=f.children[1].children[0].children[0];
   assert.equal(secret.type,'password');
   assert.equal(secret.disabled,true);
   assert.equal(secret.value,'');
@@ -762,4 +762,98 @@ test('settings form never injects a saved secret and changing the deployment swi
   f.onsubmit({preventDefault(){}});
   assert.deepEqual(results,[{id:'new',secret:'changed',reuse:false}]);
   assert.equal(secret.value,'');
+});
+
+test('fresh menu reads one daily total and recorded time, then hides both at rollover',()=>{
+  const p=phone(), cache=p.cache;
+  cache.correctionClock={timezone:'UTC',extension:17};
+  cache.reminderState.byID={floss:{todayPoints:4.5},work_time:{todayPoints:4.5}};
+  cache.metricState.allByID.work_time={found:true,displayValue:'03:25:19'};
+  cache.metricState.allByID.reading={found:true,rawValue:0.0625};
+  const current=api.readModel(p);
+  assert.equal(current.todayPoints,4.5);
+  assert.deepEqual(Array.from(current.items.filter(r=>r.item.action==='timer'),r=>r.logged),['3h 25m','1h 30m']);
+  p.advance(3601);
+  const stale=api.readModel(p);
+  assert.equal(stale.todayPoints,undefined);
+  assert.ok(stale.items.every(r=>!r.logged));
+  assert.deepEqual(p.calls,[]);
+  assert.deepEqual(p.writes,[]);
+});
+
+test('Edit restores the selected group and request. Cancel returns to the menu with no correction write',async()=>{
+  const p=phone();
+  p.cache.correctionClock={timezone:'UTC',extension:5};
+  const request={operation:'correct',calendarDate:'2026-12-01',time:'01:21',entries:[['floss'],['rating','9'],['note','kept']]};
+  const choices=[{action:'correction',item:0,request},{action:'correction',item:0,request},null];
+  const reviews=['edit','menu'], screens=[];
+  p.choose=m=>{ screens.push(m.draft); return choices.shift(); };
+  let count=0;
+  p.preview=async r=>({ok:true,token:String(++count),preview:{changes:r.entries}});
+  p.review=async()=>reviews.shift();
+  await api.dispatch('',p);
+  assert.deepEqual(plain(screens),[null,{item:0,request},null]);
+  assert.equal(count,2);
+  assert.deepEqual(p.calls,[]);
+  assert.deepEqual(p.writes,[]);
+});
+
+test('the review screen explicitly distinguishes confirm, edit, cancel and close',()=>{
+  for (const [button,expected] of [['Edit','edit'],['Cancel','menu'],['Confirm correction',true]]) {
+    const {root,form,results}=pageContext();
+    const review={changes:[{name:'Floss',streakBefore:2,streakAfter:31}],pointsDelta:3.12,targetPointsDelta:2.4,warnings:[]};
+    vm.runInContext('('+api.showPage.toString()+')('+JSON.stringify({review})+')',form);
+    assert.ok(root.children.some(el=>el.textContent==='Current streak  2 → 31 days'));
+    tap(root.children.find(el=>el.textContent===button));
+    assert.deepEqual(results,[expected]);
+  }
+});
+
+test('settings only requests a saved value on tap, masks again and never echoes it into a save',()=>{
+  const open=revealed=>{
+    const {form,root,results}=pageContext();
+    const setup={id:'demo',saved:true,revealed};
+    form.setTimeout=(fn,ms)=>{assert.equal(ms,20000);form.timeout=fn;return 1;};
+    form.clearTimeout=()=>{};
+    vm.runInContext('('+api.showPage.toString()+')('+JSON.stringify({setup})+')',form);
+    const f=root.children.at(-1), field=f.children[1];
+    return {form,results,f,eye:field.children[1],secret:field.children[0].children[0]};
+  };
+  const first=open();
+  assert.equal(first.secret.value,'');
+  tap(first.eye);
+  assert.deepEqual(first.results,[{reveal:true,id:'demo'}]);
+  for (const scenario of ['visibility','timeout','hide','save']) {
+    const {form,results,f,eye,secret}=open('example');
+    assert.equal(secret.value,'example');
+    assert.equal(secret.type,'text');
+    if(scenario==='visibility'){ form.document.hidden=true; form.document.onvisibilitychange(); }
+    if(scenario==='timeout')form.timeout();
+    if(scenario==='hide')tap(eye);
+    if(scenario==='save')f.onsubmit({preventDefault(){}});
+    assert.equal(secret.type,'password');
+    assert.equal(secret.value,'');
+    assert.deepEqual(results,scenario==='save'?[{id:'demo',reuse:true,secret:''}]:[]);
+  }
+});
+
+test('after midnight the menu follows the configured tracking day until carryover ends',()=>{
+  const cache={ok:true,correctionClock:{timezone:'America/New_York',extension:5},
+    lastUpdated:'2026-12-30T04:35:00Z'};
+  assert.equal(api.isFresh(cache,new Date('2026-12-30T06:00:00Z')),true);
+  cache.lastUpdated='2026-12-30T09:58:00Z';
+  assert.equal(api.isFresh(cache,new Date('2026-12-30T10:00:00Z')),false);
+});
+
+test('cancelling a direct Settings launch returns to logging only for a configured phone',async()=>{
+  for(const configured of [false,true]) {
+    const p=phone();
+    p.settings=async()=>false;
+    p.store.configured=()=>configured;
+    let visits=0;
+    p.choose=()=>{visits++;return null;};
+    await api.dispatch({action:'settings'},p);
+    assert.equal(visits,configured?1:0);
+    assert.deepEqual(p.calls,[]);
+  }
 });

@@ -93,7 +93,7 @@ function correctionValue_(metric, old, tuple, operation, occurred, extension) {
 
 // Compute a scheduled run in one pass. A missing scheduled calendar day breaks
 // it even when there is no physical column. Only seed from before the correction.
-function correctionStreaks_(metric, days, values, saved, target) {
+function correctionStreaks_(metric, days, values, saved, target, today) {
   var schedule = normalizeScheduledDays_(metric.dates);
   var weekdays = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
   function expected(day) { return !schedule.length || schedule.indexOf(weekdays[((day + 4) % 7 + 7) % 7]) >= 0; }
@@ -116,11 +116,19 @@ function correctionStreaks_(metric, days, values, saved, target) {
       i++;
     }
     var before = run;
-    if (expected(day)) run = complete ? run + 1 : 0;
+    // Today's unfinished tracking window neither earns nor breaks a streak.
+    var pending = day === today && !complete && expected(day);
+    if (expected(day) && !pending) run = complete ? run + 1 : 0;
     run = Math.max(run, seed);
-    for (var col = first; col < i; col++) results.push({ before: before, after: run });
+    for (var col = first; col < i; col++) results.push({ before: before, after: run, pending:pending });
   }
-  return results;
+  // A day may have elapsed without a physical column. Check the schedule
+  // through yesterday even if today's column doesn't exist yet.
+  var last = days[days.length-1];
+  for (var missing = last + 1; missing < today && missing <= last + 7; missing++) {
+    if (expected(missing)) { run = 0; break; }
+  }
+  return { days:results, active:run };
 }
 
 function correctionPlan_(request, now) {
@@ -143,7 +151,8 @@ function correctionPlan_(request, now) {
   var targetDay = correctionDay_(day);
   correctionCheck_(['log','correct','remove'].indexOf(operation) >= 0 && Array.isArray(entries) && entries.length,
     'Choose Log, Overwrite or Erase and at least one metric.');
-  correctionCheck_(day <= getEffectiveDayKey_(now, extension), 'Choose a tracking day that has already started.');
+  var today = correctionDay_(getEffectiveDayKey_(now, extension));
+  correctionCheck_(targetDay <= today, 'Choose a tracking day that has already started.');
   if (!occurred && operation !== 'remove' && request.time) occurred = correctionTime_(day, request.time, zone, extension);
   correctionCheck_(!occurred || +occurred <= +now, 'Completion time is in the future.');
   var width = sheet.getLastColumn() - start + 1;
@@ -211,17 +220,18 @@ function correctionPlan_(request, now) {
     var old = values[target];
     correctionCheck_(operation !== 'remove' || isCompletedCellValue_(old),
       'No daily value to remove for ' + id + '. Choose an individual metric.');
+    var before = streak ? correctionStreaks_(metric, days, values, streak, target, today).active : null;
     values[target] = correctionValue_(metric, old, tuple, operation, occurred, extension);
-    var runs = correctionStreaks_(metric, days, values, streak, target);
+    var runs = correctionStreaks_(metric, days, values, streak, target, today);
     var change = { metricID:id, name:metric.displayName || id, previous:display(old, metric), value:display(values[target], metric),
-      pointsDelta:0, targetPointsDelta:0, streakBefore:streak ? streak[days.length-1] : null,
-      streakAfter:streak ? runs[days.length-1].after : null };
+      pointsDelta:0, targetPointsDelta:0, streakBefore:before,
+      streakAfter:streak ? runs.active : null };
     if (points && metric.dataType === 'duration' && normalizeRecordType_(metric.recordType) === 'add') {
       warnings.push('Duration points use each day’s rounded total. Individual timed sessions are unavailable.');
     }
     for (var i = target; i < days.length; i++) {
       var complete = isCompletedCellValue_(values[i]);
-      if (streak) streak[i] = runs[i].after;
+      if (streak) streak[i] = runs.days[i].pending ? '' : runs.days[i].after;
       if (!points) continue;
       var value = values[i];
       if (complete && metric.dataType === 'duration') {
@@ -230,7 +240,7 @@ function correctionPlan_(request, now) {
         value = secondsToDurationString_(seconds);
       }
       if (complete && metric.dataType === 'number') correctionNumber_(value, id);
-      var award = complete ? calculatePointsDelta_(id, metric.dataType, value, null, getMultiplier_(id, runs[i].before)) : 0;
+      var award = complete ? calculatePointsDelta_(id, metric.dataType, value, null, getMultiplier_(id, runs.days[i].before)) : 0;
       var delta = award - correctionNumber_(points[i], 'points for ' + id);
       correctionCheck_(Number.isFinite(delta), 'Check scoring settings for ' + id + '.');
       if (complete || points[i] !== '' || i === target) points[i] = award;

@@ -132,7 +132,7 @@ Use the [Home Screen logger](Logger%20Template.md) for a fixed log or a form. Di
 
 ## Foreground and historical recordings
 
-On first use and in **Settings**, Scriptable shows one connection form. **Test & Save** verifies the web app and refreshes the local snapshot. The secret stays masked. **Sync OpenHabits** in the menu returns to the updated list. The background commands still use native POST actions. [Progress](../guides/progress.md) reads history only when opened.
+On first use and in **Settings**, Scriptable shows one connection form. **Test & Save** verifies the web app and refreshes the local snapshot. The eye briefly reveals the secret on request. The field starts masked and hides the value again after 20 seconds, when leaving the screen or when changing the Web App ID. **Sync OpenHabits** in the menu returns to the updated list. The background commands still use native POST actions. [Progress](../guides/progress.md) reads history only when opened.
 
 | Step | Native actions above | Behavior |
 | --- | --- | --- |

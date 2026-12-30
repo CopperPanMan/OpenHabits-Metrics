@@ -243,3 +243,47 @@ test('cutoff overlaps before the edit are read once per day. Ambiguous writes st
   assert.match(p.errors[0],/Two columns/);
   assert.equal(f.counts.writes.length,0);
 });
+
+test('a missing day restores the active streak through yesterday without crediting or zeroing today',()=>{
+  const f=sheet({days:4,now:'2026-12-30T15:45Z',timezone:'America/New_York',config:{lateExtensionHours:5},
+    metrics:[{...floss,points:{...floss.points,value:2}}]});
+  for(const [col,count,points] of [[3,28,2.4],[5,1,2],[6,2,2.08]]) {
+    f.set('floss',new Date('2026-12-'+(col+23)+'T20:00Z'),col);
+    f.set('streak',count,col); f.set('points',points,col);
+  }
+  const input={day:'2026-12-27',time:'22:43'};
+  const p=f.preview(input);
+  assert.equal(p.ok,true,JSON.stringify(p.errors));
+  const change=p.preview.changes[0];
+  assert.deepEqual([change.streakBefore,change.streakAfter],[2,31]);
+  assert.ok(Math.abs(p.preview.pointsDelta-3.12)<1e-8);
+  assert.equal(f.counts.writes.length,0);
+  assert.equal(f.apply(p.token,input).ok,true);
+  assert.deepEqual(f.grid[f.row('streak')-1].slice(2),[28,29,30,31,'']);
+  const erase={...input,operation:'remove'};
+  const restored=f.preview(erase).preview.changes[0];
+  assert.deepEqual([restored.streakBefore,restored.streakAfter],[31,2]);
+});
+
+test('pending becomes missed at carryover, even without a column for the new day',()=>{
+  const f=missed();
+  for (const id of ['floss','streak','points']) f.set(id,'',5);
+  f.config.lateExtensionHours=5;
+  f.setNow('2026-10-08T04:59:00Z');
+  const before=f.preview();
+  assert.equal(before.preview.changes[0].streakAfter,2);
+  f.setNow('2026-10-08T05:00:00Z');
+  assert.equal(f.apply(before.token).ok,false);
+  assert.equal(f.preview().preview.changes[0].streakAfter,0);
+  assert.equal(f.counts.writes.length,0);
+});
+
+test('erasing today returns the streak to yesterday and clears the daily streak cell',()=>{
+  const f=missed();
+  assert.equal(f.apply(f.preview().token).ok,true);
+  const erase={day:'2026-10-07',operation:'remove',time:''};
+  const p=f.preview(erase), c=p.preview.changes[0];
+  assert.deepEqual([c.streakBefore,c.streakAfter],[3,2]);
+  assert.equal(f.apply(p.token,erase).ok,true);
+  assert.equal(f.get('streak'),'');
+});

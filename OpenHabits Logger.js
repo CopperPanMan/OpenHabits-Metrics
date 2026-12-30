@@ -45,8 +45,33 @@ function isFresh(cache, now) {
   const offset = -now.getTimezoneOffset();
   const zone = (offset < 0 ? '-' : '+') + pad(Math.floor(Math.abs(offset) / 60)) + pad(Math.abs(offset) % 60);
   const saved = cache?.virtualDay?.timezoneOffsetRFC2822;
-  return cache?.ok === true && age >= 0 && age <= 5 * 3600000 &&
-    stamp.toDateString() === now.toDateString() && (!saved || saved === zone);
+  const today = trackingDay(cache?.correctionClock,now);
+  const sameDay = today ? trackingDay(cache.correctionClock,new Date(cache.generatedAtISO || stamp)) === today :
+    stamp.toDateString() === now.toDateString();
+  return cache?.ok === true && age >= 0 && age <= 5 * 3600000 && sameDay && (!saved || saved === zone);
+}
+
+// Only show totals for the active tracking day. The cache may still be
+// fresh by age when the Sheet's carryover window has just closed.
+function trackingDay(clock, stamp) {
+  if (!clock?.timezone || !Number.isFinite(clock.extension)) return null;
+  const shifted = new Date(+stamp - clock.extension*3600000);
+  if (!Number.isFinite(+shifted)) return null;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US',{timeZone:clock.timezone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(shifted);
+    const p = Object.fromEntries(parts.map(v=>[v.type,v.value]));
+    return [p.year,p.month,p.day].join('-');
+  } catch (_) { return null; }
+}
+
+function recordedTime(entry) {
+  if (!entry?.found) return '';
+  const time = /^(\d+):([0-5]\d):([0-5]\d)$/.exec(entry.displayValue || entry.value);
+  const seconds = time ? Number(time[1])*3600 + Number(time[2])*60 + Number(time[3]) :
+    Number.isFinite(entry.rawValue) ? Math.round(entry.rawValue*86400) : null;
+  if (seconds===null || seconds<0) return '';
+  const hours = Math.floor(seconds/3600), minutes = Math.floor(seconds/60)%60;
+  return (hours ? hours+'h ' : '') + (hours || minutes ? minutes+'m' : seconds+'s');
 }
 
 function buildModel(cache, preview, timers, now, previous = {}) {
@@ -55,6 +80,10 @@ function buildModel(cache, preview, timers, now, previous = {}) {
   const result = { preview: !cache?.loggerMenu && !!preview, fresh, ready: false,
     completedLast: false, items: [], metrics: new Map() };
   if (!menu) return result;
+  if (fresh && !result.preview) {
+    const pointRow = Object.values(cache.reminderState?.byID || {}).find(r=>Number.isFinite(r?.todayPoints));
+    if (pointRow) result.todayPoints = pointRow.todayPoints;
+  }
   check(menu.version === 1 && Array.isArray(menu.items) && Array.isArray(menu.metrics), 'Unsupported menu. Sync OpenHabits.');
   for (const metric of menu.metrics) {
     check(metric && typeof metric.metricID === 'string' && !result.metrics.has(metric.metricID) &&
@@ -94,7 +123,8 @@ function buildModel(cache, preview, timers, now, previous = {}) {
     const unconfirmed = Number(hasNative ? receipt?.seconds || 0 : previous[key]?.unconfirmed || 0);
     const name = item.name?.trim() || primary?.displayName || item.shortcut || item.id;
     const move = complete && (item.completedLast ?? menu.completedLast ?? false);
-    result.items.push({item, name, prompts, complete, move, running, pending, unconfirmed: unconfirmed <= pending ? unconfirmed : 0, ticket: receipt?.ticket || ""});
+    const logged = timer && fresh && !result.preview ? recordedTime(cache.metricState?.allByID?.[key]) : '';
+    result.items.push({item, name, prompts, complete, move, running, logged, pending, unconfirmed: unconfirmed <= pending ? unconfirmed : 0, ticket: receipt?.ticket || ""});
   }
   result.ready = true;
   result.completedLast = result.items.some(row => row.move);
@@ -227,10 +257,17 @@ async function correctRecording(env, request) {
       (token ? 'Correction unconfirmed. Check the Sheet before retrying.' : 'Preview failed. Nothing was saved.'));
     return reply;
   }
-  const {preview,token} = await call('correction_preview');
+  let response;
+  try { response = await call('correction_preview'); }
+  catch (error) {
+    if (!env.previewError) throw error;
+    return env.previewError(error.message);
+  }
+  const {preview,token} = response;
   check(Array.isArray(preview?.changes) && preview.changes.length && typeof token === 'string' && token,
     'The preview was incomplete. Nothing was saved. Check the web app version and preview again.');
-  if (!await env.review(preview)) return null;
+  const decision = await env.review(preview);
+  if (decision !== true) return decision === 'menu' || decision === 'edit' ? decision : null;
   if (request.calendarDate) request = {...request,day:preview.day};
   const reply = await call('correction_apply',token);
   check(reply.applied === true, 'Check the Sheet before retrying.');
@@ -242,7 +279,7 @@ async function dispatch(raw, env) {
   if (!command && !env.store.configured()) command = {action: 'settings'};
   if (command?.action === 'settings') {
     if (env.settings) {
-      if (!await env.settings()) return null;
+      if (!await env.settings()) return env.store.configured() ? dispatch(null,env) : null;
       env.banner = 'Connected. Settings saved and menu refreshed.' + (env.calendarWarning || '');
       return dispatch(null,env);
     }
@@ -283,10 +320,9 @@ async function dispatch(raw, env) {
     if (!direct && model.ready && !model.preview && model.metrics.size) {
       const clock = env.store.read('lockoutCache.json')?.correctionClock;
       if (clock) try {
-        const stamp = new Date(+env.now() - clock.extension * 3600000);
-        const parts = new Intl.DateTimeFormat('en-US',{timeZone:clock.timezone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(stamp);
-        const partsByName = Object.fromEntries(parts.map(p => [p.type,p.value]));
-        visible.clock = {...clock,today:[partsByName.year,partsByName.month,partsByName.day].join('-')};
+        const today = trackingDay(clock,env.now());
+        check(today,'Invalid tracking clock.');
+        visible.clock = {...clock,today};
         const calendar = Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:clock.timezone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(env.now()).map(p=>[p.type,p.value]));
         visible.clock.calendarToday = [calendar.year,calendar.month,calendar.day].join('-');
         visible.history = correctionOptions(model);
@@ -297,9 +333,17 @@ async function dispatch(raw, env) {
     }
     visible.progress = !direct && !!env.progress && env.store.configured();
     visible.banner = env.banner;
-    const result = await env.choose(visible, direct);
+    let result = await env.choose(visible, direct);
+    // Edits stay in this WebView with the same item order. Only a new
+    // preview can produce a new confirmation token.
+    while (!direct && visible.history && result?.action === 'correction') {
+      const next = await correctRecording(env,result.request);
+      if (next === 'menu') return dispatch(null,env);
+      if (next !== 'edit') return next;
+      result = await env.choose({...visible,draft:{item:result.item,request:result.request}});
+    }
     if (!result) return null;
-    if (!direct && visible.history && result.action === 'correction') return correctRecording(env,result.request);
+    if (result.action === 'menu') return dispatch(null,env);
     if (!direct && result.action === 'progress' && visible.progress) {
       if (!await env.progress()) return null;
       env.banner = '';
@@ -375,7 +419,7 @@ function showPage(model) {
     root.replaceChildren();
     if (value?.action === 'correction') root.append(el('p','Preparing your preview…'));
     if (value?.action === 'sync') root.append(el('p','Syncing OpenHabits…'));
-    if (model.setup && value) root.append(el('p','Testing connection…'));
+    if (model.setup && value && !value.reveal) root.append(el('p','Testing connection…'));
     completion(JSON.stringify(value));
   };
   const back = () => model.direct ? send(null) : menu();
@@ -410,7 +454,9 @@ function showPage(model) {
     }
     const save = el('button', 'Save', 'primary');
     save.type = 'submit';
-    f.append(save, cancel());
+    f.append(save);
+    if (model.direct) f.append(button('‹ OpenHabits',()=>send({action:'menu'}),'link'));
+    f.append(cancel());
     root.replaceChildren(el('h1', row.name), f);
     window.scrollTo(0, 0);
   }
@@ -493,7 +539,19 @@ function showPage(model) {
       }
     }
     pick.onchange = op.onchange = render;
+    const draft = model.draft;
+    if (draft) {
+      pick.value = String(draft.item);
+      op.value = draft.request.operation;
+    }
     render();
+    if (draft) {
+      const r = draft.request;
+      date.value = r.calendarDate || r.day;
+      if (time) time.value = r.time;
+      const prior = r.entries.filter(e=>e.length > 1);
+      values.forEach((input,i)=>{ input.value = prior[i]?.[1] ?? ''; });
+    }
     const preview = el('button','Preview changes','primary');
     preview.type = 'submit';
     f.append(fields,preview,cancel());
@@ -502,7 +560,7 @@ function showPage(model) {
       let index = 0;
       const entries = items[Number(pick.value)].fields.map(m =>
         op.value === 'remove' || m.type === 'timestamp' ? [m.id] : [m.id,values[index++].value]);
-      send({action:'correction',request:{...(time ? {calendarDate:date.value,time:time.value} : {day:date.value}),operation:op.value,entries}});
+      send({action:'correction',item:Number(pick.value),request:{...(time ? {calendarDate:date.value,time:time.value} : {day:date.value}),operation:op.value,entries}});
     };
     root.replaceChildren(el('h1','Log retroactively'),f);
     window.scrollTo(0,0);
@@ -510,20 +568,26 @@ function showPage(model) {
   function confirmCorrection(p) {
     const delta = n => (n > 0 ? '+' : '') + Number(n.toFixed(4));
     const display = v => v === '' ? 'empty' : String(v);
+    const edit = button('Edit',()=>send('edit'),'link');
+    const discard = button('Cancel',()=>send('menu'),'link');
+    window.scrollTo(0,0);
+    if (p.error) {
+      root.replaceChildren(el('h1','Check your entry'),el('p',p.error),edit,discard);
+      return;
+    }
     root.replaceChildren(el('h1','Review correction'),
       el('p',p.actual ? p.actual + ' · ' + p.timezone : p.timezone),
       el('strong','Tracking day ' + p.day + (p.inserted ? ' · Insert missing day' : '')),
       el('p','Using current settings to recalculate ' + p.trackingDays + ' tracking columns through ' + p.through + '.'));
     for (const change of p.changes) {
       root.append(el('strong',change.name),el('p',display(change.previous) + ' → ' + display(change.value)));
-      if (change.streakAfter != null) root.append(el('p','Latest streak  ' + display(change.streakBefore) + ' → ' + change.streakAfter));
+      if (change.streakAfter != null) root.append(el('p','Current streak  ' + display(change.streakBefore) + ' → ' + change.streakAfter + (change.streakAfter === 1 ? ' day' : ' days')));
     }
     root.append(el('p','Selected day  ' + delta(p.targetPointsDelta) + ' points'),
       el('p','Later days  ' + delta(p.pointsDelta-p.targetPointsDelta) + ' points'),
       el('strong','Total adjustment  ' + delta(p.pointsDelta) + ' points'));
     for (const warning of p.warnings) root.append(el('p',warning));
-    root.append(button('Confirm correction', () => send(true),'primary'),button('Cancel',() => send(false),'link'));
-    window.scrollTo(0,0);
+    root.append(button('Confirm correction', () => send(true),'primary'),edit,discard);
   }
   function settings() {
     const s = model.setup;
@@ -538,7 +602,35 @@ function showPage(model) {
     secret.placeholder = 'Enter your secret';
     const label = el('label','Web App ID'), pass = el('label','Secret');
     label.append(id); pass.append(secret);
-    let changing = !s.saved;
+    let changing = !s.saved, timeout;
+    const eye = button('',()=>{
+      if (secret.type === 'text') return hide();
+      if (secret.disabled) {
+        // Request the saved value only for an explicit tap on this connection.
+        leave({reveal:true,id:s.id});
+      } else reveal();
+    },'eye');
+    function hide() {
+      if (timeout) clearTimeout(timeout);
+      secret.type = 'password';
+      if (secret.disabled) secret.value = '';
+      eye.setAttribute('aria-label','Show secret');
+      eye.setAttribute('aria-pressed','false');
+    }
+    function reveal() {
+      secret.type = 'text';
+      eye.setAttribute('aria-label','Hide secret');
+      eye.setAttribute('aria-pressed','true');
+      timeout = setTimeout(hide,20000);
+      document.onvisibilitychange = () => { if (document.hidden) hide(); };
+      window.onpagehide = hide;
+    }
+    function leave(value) {
+      hide();
+      secret.value = '';
+      document.onvisibilitychange = window.onpagehide = null;
+      send(value);
+    }
     const change = button('Change secret',()=>{changing=!changing;update();},'link');
     function update() {
       const reuse = s.saved && id.value.trim() === s.id;
@@ -547,18 +639,24 @@ function showPage(model) {
       secret.disabled = reuse && !changing;
       secret.required = !secret.disabled;
       if (secret.disabled) secret.value = '';
-      secret.placeholder = secret.disabled ? '••••••••  Saved for this Web App ID' : 'Enter your secret';
+      hide();
+      secret.placeholder = secret.disabled ? '••••••••  Saved' : 'Enter your secret';
     }
-    id.oninput = () => { secret.value=''; update(); };
+    id.oninput = () => { changing = !s.saved; secret.value=''; update(); };
     update();
+    if (secret.disabled && s.revealed) {
+      secret.value = s.revealed;
+      delete s.revealed;
+      reveal();
+    }
     const save = el('button','Test & Save','primary');
     save.type = 'submit';
-    f.append(label,pass,change,save,button('Cancel',()=>send(null),'link'));
+    const field = el('div',undefined,'secret-field');
+    field.append(pass,eye);
+    f.append(label,field,change,save,button('Cancel',()=>leave(null),'link'));
     f.onsubmit = e => {
       e.preventDefault();
-      const value = secret.value;
-      secret.value = '';
-      send({id:id.value.trim(),secret:value,reuse:secret.disabled});
+      leave({id:id.value.trim(),secret:secret.disabled ? '' : secret.value,reuse:secret.disabled});
     };
     root.replaceChildren(el('h1','Settings'),el('p',s.message || (s.saved ? 'Connection saved. Test & Save verifies it and refreshes your menu.' : 'Connect your OpenHabits web app.')),f);
     window.scrollTo(0,0);
@@ -567,7 +665,33 @@ function showPage(model) {
     const title = el('h1', 'OpenHabits');
     const head = model.progress ? el('div', undefined, 'logger-head') : title;
     window.scrollTo(0,0);
-    if (model.progress) head.append(title,button('Progress',()=>send({action:'progress'}),'link'));
+    if (model.progress) {
+      const open = button('',()=>send({action:'progress'}),'link progress-link');
+      const caption = el('span','Progress ›');
+      if (Number.isFinite(model.todayPoints)) {
+        const points = model.todayPoints.toLocaleString(undefined,{maximumFractionDigits:1});
+        open.append(el('span',points+' pts today','today-total'));
+      }
+      if (model.week) {
+        const bars = el('span',undefined,'week');
+        bars.setAttribute('role','img');
+        bars.setAttribute('aria-label','Points for the last seven completed days');
+        const low = Math.min(0,...model.week), high = Math.max(0,...model.week);
+        const range = high-low || 1;
+        for (const v of model.week) {
+          const bar = el('i');
+          if (v !== null) {
+            bar.style.height = Math.max(7,100*Math.abs(v)/range)+'%';
+            bar.style.bottom = Math.max(0,Math.min(93,100*(Math.min(0,v)-low)/range))+'%';
+            if (v<0) bar.className = 'negative';
+          }
+          bars.append(bar);
+        }
+        open.append(bars);
+      }
+      open.append(caption);
+      head.append(title,open);
+    }
     root.replaceChildren(el('div', new Date().toLocaleDateString(undefined, {weekday: 'long', month: 'short', day: 'numeric'}), 'date'),head);
     if (model.banner) root.append(el('p',model.banner));
     if (model.preview) root.append(el('p', 'Preview menu · Logs go to your live Sheet.'));
@@ -591,7 +715,9 @@ function showPage(model) {
       const timer = row.action === 'timer';
       const icon = timer ? row.running ? '■' : '▶' : row.action === 'shortcut' ? '↗' : row.complete ? '✓' : '○';
       const suffix = timer ? row.running ? 'Stop' : row.pending ? 'Review' : 'Start' : row.prompts.length ? '›' : '';
-      b.append(el('span', icon, 'icon'), el('span', row.name, 'label'), el('span', suffix, 'hint'));
+      const label = el('span', row.name, 'label');
+      if (timer && row.logged) label.append(el('span',row.logged+' logged today','logged'));
+      b.append(el('span', icon, 'icon'), label, el('span', suffix, 'hint'));
       if (row.running) b.classList.add('running');
       if (row.complete) b.classList.add('complete');
       list.append(b);
@@ -603,6 +729,7 @@ function showPage(model) {
   }
   if (model.setup) settings();
   else if (model.review) confirmCorrection(model.review);
+  else if (model.draft) correctionForm();
   else if (model.direct) form(model.items[0]);
   else menu();
 }
@@ -615,7 +742,21 @@ const pageHTML = `<!doctype html><html lang="en"><head>
 :root{color-scheme:light dark;--bg:#f2f5f5;--fg:#152628;--sub:#54666b;--line:#dce5e4;--paper:white;--accent:#007567}
 @media(prefers-color-scheme:dark){:root{--bg:#101719;--fg:#f5fafa;--sub:#a4b6ba;--line:#334144;--paper:#1c272b;--accent:#67ddc6}}
 *{box-sizing:border-box} [hidden]{display:none!important} body{margin:0;color:var(--fg);background:var(--bg);font:17px -apple-system,system-ui,sans-serif}
-main{max-width:38rem;margin:auto;padding:24px 16px calc(30px + env(safe-area-inset-bottom))}
+/* Scriptable floats its close and share controls over the WebView.
+   Keep all scrolling content below the host controls, even on subpages. */
+:root{--top:max(76px,calc(env(safe-area-inset-top,0px) + 16px))}
+body{padding-top:var(--top)}
+html{scroll-padding-top:var(--top)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:var(--top);background:var(--bg);z-index:10}
+main{max-width:38rem;margin:auto;padding:0 16px calc(30px + env(safe-area-inset-bottom))}
+.secret-field{position:relative}
+.secret-field input{padding-right:54px}
+.secret-field input:disabled{opacity:1;-webkit-text-fill-color:currentColor}
+.eye{position:absolute;right:3px;bottom:2px;width:48px;height:48px;min-height:44px;background:transparent;color:var(--accent)}
+.eye::before,.eye::after{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+.eye::before{width:18px;height:18px;border:2px solid;border-radius:80% 0;transform:translate(-50%,-50%) rotate(45deg)}
+.eye::after{width:8px;height:8px;border-radius:50%;background:currentColor}
+.eye[aria-pressed=true]::after{width:28px;height:2px;border-radius:2px;transform:translate(-50%,-50%) rotate(45deg);box-shadow:0 -2px var(--paper)}
 h1{letter-spacing:-1px;font-size:32px;margin:4px 0 19px}h2,.date{font-size:14px;color:var(--sub);font-weight:600}
 h2{padding:14px;margin:0;background:var(--bg)}p{font-size:15px;line-height:1.4;color:var(--sub)}
 .list{overflow:hidden;border-radius:18px;margin-bottom:14px}button,form input,textarea{font:inherit;display:block;width:100%;padding:14px;border:0;color:inherit;background:var(--paper)}
@@ -631,7 +772,17 @@ form input,textarea{font-weight:400;font-size:18px;border:1px solid var(--line)}
 .quick{display:flex;gap:4px}.quick button{font-size:14px;padding:0 4px}
 form select{display:block;max-width:100%;width:100%;padding:12px 8px;margin:6px 0;border-radius:10px;border:1px solid var(--line);font:inherit;background:var(--paper);color:var(--fg)}
 .logger-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.logger-head .link{width:auto;padding:0 4px}
+.logger-head{margin:2px 0 12px}
+.logger-head h1{margin:0}
+.logger-head .link{width:auto;padding:0 2px}
+.progress-link{display:grid;grid-template-columns:auto auto;align-items:center;justify-items:end;column-gap:7px}
+.progress-link>span:last-child{grid-column:2;white-space:nowrap}
+.today-total{grid-column:1/-1;font-size:14px;color:var(--fg);font-weight:600;font-variant-numeric:tabular-nums}
+.week{display:flex;gap:2px;height:18px;align-items:end;grid-column:1}
+.week i{position:relative;display:block;width:4px;background:var(--accent);border-radius:2px}
+.week .negative{background:var(--sub)}
+.logged{display:block;color:var(--sub);font-size:13px;margin-top:2px}
+@media(max-width:365px){.week{display:none}.progress-link{font-size:16px}}
 @media(max-width:355px){.logger-head h1{font-size:27px}}
 main{overflow-wrap:anywhere}input[type=date],input[type=time]{min-width:0;max-width:100%}
 .progress{--tone:var(--accent);font-variant-numeric:tabular-nums}
@@ -675,6 +826,15 @@ main{overflow-wrap:anywhere}input[type=date],input[type=time]{min-width:0;max-wi
 .p-readout button{font-size:24px;color:var(--tone);width:32px;text-align:center}
 .p-readout button:disabled{opacity:.28}
 .p-amount{display:grid;text-align:right}
+.p-nav button,.p-offline button{width:auto}
+.p-nav{margin-bottom:3px}
+.p-period{margin:8px 0 14px;min-height:20px}
+.p-period .p-status{font-size:12px}
+.p-offline{margin:-9px 0 6px}
+.p-compare{display:grid;grid-template-columns:minmax(0,1.4fr) repeat(2,minmax(0,1fr));gap:11px 6px;align-items:center;font-size:14px;text-align:right;color:var(--sub)}
+.p-compare>:nth-child(3n+1){text-align:left}
+.p-compare>strong{color:var(--fg)}
+.p-compare>:nth-child(-n+3){font-size:12px;font-weight:600}
 .p-stat{padding:12px 0}
 .p-stat:first-child{padding-top:0}.p-stat:last-child{padding-bottom:0}
 .p-stat+.p-stat{border-top:1px solid var(--line)}
@@ -826,25 +986,40 @@ function progressStats(row,n) {
     return row.kind==='average' ? sum(present)/present.length : sum(present);
   }
   const values=row.values.slice(-n), logged=numbers(values);
-  const value=measure(values), previous=measure(row.values.slice(-2*n,-n));
+  const prior=row.values.slice(-2*n,-n), priorLogged=numbers(prior);
+  const value=measure(values), previous=measure(prior);
   const scores=numbers(row.points?.slice(-n)||[]);
   return {values,value,previous,delta:value===null || previous===null ? null : value-previous,
-    count:logged.length,points:scores.length?sum(scores):null,
+    count:logged.length,previousCount:priorLogged.length,points:scores.length?sum(scores):null,
+    previousAverage:priorLogged.length?sum(priorLogged)/priorLogged.length:null,
     average:logged.length?sum(logged)/logged.length:null,
     peak:logged.length?Math.max(...logged):null};
 }
 
 // Local device only, separate from the protection cache and scoped to one
 // connection. A previous response cannot paint over a newly opened screen.
-async function openProgress(settings,page,update) {
-  const fm=FileManager.local(), path=fm.joinPath(fm.libraryDirectory(),LAUNCHER+' Progress.json');
-  let cached=null;
+function progressFile() {
+  const fm=FileManager.local();
+  return {fm,path:fm.joinPath(fm.libraryDirectory(),LAUNCHER+' Progress.json')};
+}
+function cachedProgress(settings) {
   try {
+    const {fm,path}=progressFile();
     if (fm.fileExists(path)) {
       const old=JSON.parse(fm.readString(path));
-      if (old.deployment===settings.webAppId) cached=progressData(old.snapshot);
+      if (old.deployment===settings.webAppId) return progressData(old.snapshot);
     }
   } catch (_) {}
+  return null;
+}
+function menuWeek(settings,today) {
+  const saved=cachedProgress(settings);
+  if (!saved || Date.parse(saved.days[59])+86400000!==Date.parse(today)) return null;
+  const week=saved.totals.slice(-7);
+  return week.some(Number.isFinite) ? week : null;
+}
+async function openProgress(settings,page,update) {
+  const cached=cachedProgress(settings);
   const token=Date.now()+'-'+Math.random();
   const encode=v=>JSON.stringify(v);
   const open=page('('+progressPage.toString()+')('+encode(cached)+','+encode(token)+','+progressStats.toString()+')');
@@ -858,7 +1033,7 @@ async function openProgress(settings,page,update) {
     try {
       const snapshot=progressData(await readServer(settings,'progress_snapshot'));
       if (!active) return;
-      try {fm.writeString(path,JSON.stringify({deployment:settings.webAppId,snapshot}));} catch (_) {}
+      try {const {fm,path}=progressFile();fm.writeString(path,JSON.stringify({deployment:settings.webAppId,snapshot}));} catch (_) {}
       await deliver(snapshot);
     } catch (_) {await deliver(null);}
   };
@@ -1030,7 +1205,10 @@ function progressPage(data,token,stats) {
     const pane=el('div','progress');
     const prev=()=>{if(state.id!==null || state.total || state.all){state.id=null;state.total=false;state.all=false;draw(true);}else leave('menu');};
     const back=btn(state.id!==null||state.total||state.all?'‹  Progress':'‹  OpenHabits',prev);
-    pane.append(back);
+    const nav=el('div','p-flex p-nav');
+    nav.append(back);
+    if(state.id!==null || state.total || state.all)nav.append(btn('OpenHabits',()=>leave('menu')));
+    pane.append(nav);
     root.replaceChildren(pane);
     if(reset)window.scrollTo(0,0);
     if(!data){
@@ -1050,11 +1228,13 @@ function progressPage(data,token,stats) {
     const title=row?.name || (state.all?'All metrics':'Progress');
     if(title.length>15)header.classList.add('p-long');
     header.append(el('h1','',title),ranges);
-    pane.append(header,el('p','p-period',period(60-n)));
-    if(offline||pending){
-      const line=el('div','p-flex');
-      line.append(el('p','', (offline?'Saved ':'Refreshing · saved ')+new Date(data.generatedAtISO).toLocaleString()));
-      if(offline)line.append(btn('Retry',()=>leave('retry')));
+    const periodLine=el('div','p-flex p-period');
+    periodLine.append(el('span','',period(60-n)));
+    if (pending) periodLine.append(el('small','p-status','Refreshing…'));
+    pane.append(header,periodLine);
+    if(offline){
+      const line=el('div','p-flex p-offline');
+      line.append(el('small','', 'Offline · Saved '+new Date(data.generatedAtISO).toLocaleString()),btn('Retry',()=>leave('retry')));
       pane.append(line);
     }
     const tone=(r,i)=>r.id===null?'var(--accent)':colors[(i<0?data.metrics.indexOf(r):i)%colors.length];
@@ -1121,17 +1301,24 @@ function progressPage(data,token,stats) {
       if(i)bar.style.background='var(--sub)';
       track.append(bar);box.append(l,track);
     });
-    pane.append(box,el('h3','','Summary'));
+    if (row.kind!=='days') {
+      const grid=el('div','p-compare');
+      const pair=(label,v,prev)=>grid.append(el('span','',label),el('strong','',v),el('span','',prev));
+      pair('','Last '+n+'D','Prior '+n+'D');
+      pair('Days logged',m.count,m.previousCount);
+      if(row.kind==='duration'||row.kind==='sum')pair('Avg. / logged day',fmt(row,m.average),fmt(row,m.previousAverage));
+      box.append(grid);
+    }
+    pane.append(box);
     const summary=el('div','p-panel');
     function stat(label,value){
       const l=el('div','p-flex p-stat');
       l.append(el('span','',label),el('strong','',value));summary.append(l);
     }
-    stat('Days logged',m.count+' of '+n);
-    if(row.kind==='duration'||row.kind==='sum')stat('Avg. per logged day',fmt(row,m.average));
+    if(row.kind==='days')stat('Days logged',m.count+' of '+n);
     if(m.peak!==null && row.kind!=='days')stat('Highest · '+date(60-n+m.values.indexOf(m.peak)),fmt(row,m.peak));
     if(m.points!==null)stat('Points earned',number(m.points,2)+' pts');
-    pane.append(summary);
+    if(summary.children.length)pane.append(el('h3','','Summary'),summary);
   }
   window.receiveProgress=(id,fresh)=>{
     if(id!==token||closed)return;
@@ -1174,9 +1361,12 @@ async function launch(raw, tap) {
     async settings() {
       const previous = settings();
       const setup = {id:previous?.webAppId || '', saved:!!previous?.openHabitsSecret};
+      let reveal = false;
       while (!dismissed) {
-        const input = await show({setup});
+        const input = await show({setup:reveal ? {...setup,revealed:previous.openHabitsSecret} : setup});
         if (!input) return false;
+        reveal = input.reveal === true && setup.saved && input.id === previous?.webAppId;
+        if (input.reveal) continue;
         try {
           const candidate = candidateSettings(previous,input);
           env.calendarWarning = await refreshMenu(env.store,previous,candidate);
@@ -1195,15 +1385,14 @@ async function launch(raw, tap) {
     async choose(model, direct) {
       const items = (direct ? [direct] : model.items).map(row => ({
         id: row.item.id, action: row.item.action, name: row.name, prompts: row.prompts, move: row.move,
-        complete: row.complete, running: row.running, pending: row.pending, pendingLabel: duration(row.pending || 0),
+        complete: row.complete, running: row.running, logged: row.logged, pending: row.pending, pendingLabel: duration(row.pending || 0),
         previousLabel: row.unconfirmed ? duration(row.unconfirmed) : null
       }));
-      return show({...model,metrics:undefined,items,direct:!!direct,tap});
+      const week = model.progress && model.clock ? menuWeek(settings(),model.clock.today) : null;
+      return show({...model,week,metrics:undefined,items,direct:!!direct,tap});
     },
-    async review(review) {
-      if (dismissed) return false;
-      return (await show({review})) === true;
-    }
+    review: review => show({review}),
+    previewError: error => show({review:{error}})
   };
   let message, failed = false;
   try {

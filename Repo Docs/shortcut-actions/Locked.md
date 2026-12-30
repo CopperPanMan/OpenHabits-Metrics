@@ -6,9 +6,9 @@ Install the [matching release](OpenHabits.md#standard-build) of **OpenHabits**, 
 
 - Runtime reads the synced **Lockout Calendar Name**, resolves today's all-day preset and prepares the input for **lockouts**. A task retry reevaluates once without granting access or starting another retry.
 - A block calls [OpenHabits Blocker](OpenHabits%20Blocker.md) with `block` when installed. It also pauses media and runs the matching rule's redirect or sends you Home. A normal pass calls [Allowed](Allowed.md) with a message.
-- Temporary access calls the helper with `allow` directly. Only the first grant has a CalendarEnd. Runtime explicitly flags whether an unlock shortcut or input exists. A plain unlock skips the hook entirely. With Calendar Alarm Engine installed, Runtime saves **Apps Unlocked** in the configured calendar before returning RunEngine. Locked calls the Engine only on a successful save. The chosen unlock action still runs once. A failed save warns that automatic exit is unavailable. Local expiry and cooldown remain in effect.
+- Temporary access calls the helper with `allow` directly. Only the first grant has a CalendarEnd. Runtime compares the configured name to the installed list locally. It returns a text instruction of `none`, `run` or `run_with_input`. Only a named, missing shortcut adds a warning to the grant notification. A plain unlock skips the hook entirely. With Calendar Alarm Engine installed, Runtime saves **Apps Unlocked** in the configured calendar before returning RunEngine. Locked calls the Engine only on a successful save. The chosen unlock action still runs once. A failed save warns that automatic exit is unavailable. Local expiry and cooldown remain in effect.
 
-## All 126 actions
+## All 121 actions
 
 Use Text for dictionary values. Names after arrows are magic variables. For Match Text, use the Name property of Get My Shortcuts as text, with one name per line. Both scripts use Scriptable’s saved script with JSON input, Run in App off and Show When Run off. Use a dynamic name for Run Shortcut, with Show When Run off. When no input is intended, select the output of the preceding Nothing action so Shortcuts cannot supply the shortcut name as input. Turn notification sound off.
 
@@ -23,7 +23,7 @@ Use Text for dictionary values. Names after arrows are magic variables. For Matc
 | 7 | Otherwise | For step 5 |
 | 8 | Text | `0` → WithoutExpiry |
 | 9 | End If | For step 5 |
-| 10 | Dictionary | `op` = `app_open_v2`, `input` = InputText, `expiry` = If Result from step 9 → OpenRequest |
+| 10 | Dictionary | `op` = `app_open_v2`, `input` = InputText, `expiry` = If Result from step 9, `installedShortcutNames` = InstalledShortcuts names as text → OpenRequest |
 | 11 | Run Script | OpenHabits Runtime with OpenRequest → OpenResultRaw |
 | 12 | Get Dictionary from Input | OpenResultRaw → OpenResult |
 | 13 | Get Dictionary Value | `route` from OpenResult → Route |
@@ -111,32 +111,27 @@ Use Text for dictionary values. Names after arrows are magic variables. For Matc
 | 95 | Nothing | → NoInput |
 | 96 | Run Shortcut | CalendarAlarmEngineName with NoInput from the preceding Nothing action |
 | 97 | End If | For step 93 |
-| 98 | Get Dictionary Value | `runUnlockShortcut` from OpenResult → RunUnlockShortcut |
-| 99 | If | RunUnlockShortcut is yes |
+| 98 | Get Dictionary Value | `unlockAction` from OpenResult → UnlockAction |
+| 99 | If | UnlockAction is `run` |
 | 100 | Get Dictionary Value | `unlockShortcut` from OpenResult → UnlockShortcut |
-| 101 | If | InstalledShortcuts names contain UnlockShortcut |
-| 102 | Get Dictionary Value | `hasUnlockInput` from OpenResult → HasUnlockInput |
-| 103 | If | HasUnlockInput is yes |
-| 104 | Get Dictionary Value | `unlockInput` from OpenResult → UnlockInput |
-| 105 | Run Shortcut | UnlockShortcut with UnlockInput |
-| 106 | Otherwise | For step 103 |
-| 107 | Nothing | → NoInput |
-| 108 | Run Shortcut | UnlockShortcut with NoInput from the preceding Nothing action |
-| 109 | End If | For step 103 |
-| 110 | Otherwise | For step 101 |
-| 111 | Show Notification | Missing unlock shortcut: UnlockShortcut |
-| 112 | End If | For step 101 |
-| 113 | End If | For step 99 |
-| 114 | End If | For step 83 |
-| 115 | Otherwise | For step 76 |
-| 116 | If | OpenHabitsBlockerMatch has any value |
-| 117 | Text | `block` → BlockerCommand |
-| 118 | Text | `OpenHabits Blocker` → OpenHabitsBlockerName |
-| 119 | Run Shortcut | OpenHabitsBlockerName with BlockerCommand |
-| 120 | End If | For step 116 |
-| 121 | Pause | Pause playing media |
-| 122 | Go to Home Screen |  |
-| 123 | End If | For step 76 |
-| 124 | Get Dictionary Value | `notification` from OpenResult → OpenNotification |
-| 125 | Show Notification | OpenNotification |
-| 126 | Stop This Shortcut |  |
+| 101 | Nothing | → NoInput |
+| 102 | Run Shortcut | UnlockShortcut with NoInput from the preceding Nothing action |
+| 103 | End If | For step 99 |
+| 104 | If | UnlockAction is `run_with_input` |
+| 105 | Get Dictionary Value | `unlockShortcut` from OpenResult → UnlockWithInput |
+| 106 | Get Dictionary Value | `unlockInput` from OpenResult → UnlockInput |
+| 107 | Run Shortcut | UnlockWithInput with UnlockInput |
+| 108 | End If | For step 104 |
+| 109 | End If | For step 83 |
+| 110 | Otherwise | For step 76 |
+| 111 | If | OpenHabitsBlockerMatch has any value |
+| 112 | Text | `block` → BlockerCommand |
+| 113 | Text | `OpenHabits Blocker` → OpenHabitsBlockerName |
+| 114 | Run Shortcut | OpenHabitsBlockerName with BlockerCommand |
+| 115 | End If | For step 111 |
+| 116 | Pause | Pause playing media |
+| 117 | Go to Home Screen |  |
+| 118 | End If | For step 76 |
+| 119 | Get Dictionary Value | `notification` from OpenResult → OpenNotification |
+| 120 | Show Notification | OpenNotification |
+| 121 | Stop This Shortcut |  |
