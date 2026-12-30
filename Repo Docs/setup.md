@@ -113,7 +113,7 @@ Try a one-tap habit called **Flossed**:
 2. Under **Add a metric**, choose **Done / not done**, click **Add metric**, and change its Display Name to **Flossed**. Its generated Metric ID becomes `flossed`; keep that ID.
 3. Choose **Finish and Copy for OpenHabits**, return to the Sheet panel, paste the configuration, and choose **Save and Apply**. This creates its tracking row; ordinary configuration changes do not need a new deployment.
 4. In **OpenHabits**, choose **Sync OpenHabits**, then run **Flossed**. Verify the value is `1`. A second tap keeps the first recording.
-5. For a Home Screen icon, use the [Logger Template](shortcut-actions/Logger%20Template.md) with your Menu Item ID. For a fixed array, create **Text** containing `[["flossed",1]]`, then **Run Shortcut → OpenHabits** with that text as input.
+5. For a Home Screen icon, use the [Home Screen logger](shortcut-actions/Logger%20Template.md) with your Menu Item ID. For a fixed array, create **Text** containing `[["flossed",1]]`, then **Run Shortcut → OpenHabits** with that text as input.
 
 The same flow works for other metrics. See [logger input examples](guides/metrics.md) for values you enter each time, [timers](guides/timers.md) for durations, or [quick launchers](guides/launchers.md) for QR codes, NFC, and Siri.
 

@@ -4,7 +4,7 @@
 
 The [native action table](shortcut-actions/OpenHabits.md) and [Runtime reference](runtime.md) define the unified workflow. For callers, use the [shortcut input guide](guides/build-your-own-shortcuts.md). Empty input launches setup or the logger. Direct metric arrays return the original recording dictionary. `fetch_new_cache` returns a status dictionary with numeric `cacheOK`. Only the native flow supplies a Runtime operation. Input from a QR code or automation is data inside `begin`.
 
-The [optional logger template](shortcut-actions/Logger%20Template.md) forwards `{"action":"log","id":"water"}`. Fixed items use native recording and prompted items use the Scriptable form. For portable Locked, `app_open_v2` returns Boolean `runUnlockShortcut` and `hasUnlockInput` on access grants. Only run a hook when explicitly requested.
+The [two-action Home Screen logger](shortcut-actions/Logger%20Template.md) forwards `{"action":"log","id":"water"}`. Fixed items use native recording and prompted items use the Scriptable form. For portable Locked, `app_open_v2` returns Boolean `runUnlockShortcut` and `hasUnlockInput` on access grants. Only run a hook when explicitly requested.
 
 The [optional timer template](shortcut-actions/Toggle%20Timer%20Template.md) forwards `{"action":"timer","id":"work","command":"toggle"}`. Runtime handles this in the background. A recorded stop returns the recording fields plus `timer` metadata and its `acknowledged` flag. An idempotent start or stop returns `timer.action` equal to `unchanged`. The optional Boolean `vibrate` on item commands and direct `submit` batches requests one native vibration before dispatch.
 

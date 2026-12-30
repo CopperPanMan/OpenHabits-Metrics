@@ -1,6 +1,6 @@
 # Metric logger example
 
-For a configurable menu item, use the [four-action Logger Template](Logger%20Template.md). For a fixed metric array, create a shortcut with the actions below. Vibration is optional. If you already use the Metric(s) Logger Template, keep its name, icon and custom actions and point **Run Shortcut** to **OpenHabits**.
+For a configurable menu item, use the [two-action Home Screen logger](Logger%20Template.md). For a fixed metric array, create a shortcut with the actions below. Vibration is optional. If you already use the Metric(s) Logger Template, keep its name, icon and custom actions and point **Run Shortcut** to **OpenHabits**.
 
 ```text
 VIBRATE DEVICE

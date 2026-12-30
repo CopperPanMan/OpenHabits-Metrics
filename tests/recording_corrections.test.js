@@ -126,6 +126,8 @@ test('deadline uses the actual time, including timezone, late extension and futu
     timezone:'America/New_York',config:{lateExtensionHours:5}});
   assert.match(f.preview().errors[0],/deadline/);
   assert.match(f.preview({time:'01:00'}).errors[0],/deadline/);
+  assert.match(f.preview({calendarDate:'2026-10-07',time:'01:00'}).errors[0],/deadline.*2026-10-06.*Nothing was saved/);
+  assert.equal(f.counts.writes.length,0);
   assert.equal(f.preview({time:'20:59'}).ok,true);
   assert.equal(f.preview({day:'2026-10-07',time:'10:01'}).ok,false);
   const g=sheet({timezone:'America/New_York',config:{lateExtensionHours:5}});

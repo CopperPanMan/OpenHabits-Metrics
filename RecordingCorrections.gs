@@ -55,23 +55,25 @@ function correctionValue_(metric, old, tuple, operation, occurred, extension) {
   var type = metric.dataType, existing = isCompletedCellValue_(old);
   var recordType = normalizeRecordType_(metric.recordType);
   if (operation === 'remove') {
-    correctionCheck_(tuple.length === 1, 'Remove takes only the metric ID.');
+    correctionCheck_(tuple.length === 1, 'Erase takes only the metric ID.');
     return '';
   }
   if (operation === 'log' && existing && recordType === 'keep_first') {
-    throw new Error('A first value already exists for ' + metric.metricID + '. Choose Correct to replace it.');
+    throw new Error('A first value already exists for ' + metric.metricID + '. Choose Overwrite to replace it.');
   }
   if (type === 'timestamp') {
     correctionCheck_(occurred && tuple.length === 1, 'Provide a completion time for the timestamp.');
     if (metric.timestampSettings && metric.timestampSettings.writeMode === 'due_by') {
       var gate = evaluateDueByWriteGate_(metric, occurred, extension);
-      correctionCheck_(!gate.warning && !gate.isLate, gate.warning || 'Completion was after the deadline for ' + metric.metricID + '. No changes made.');
+      correctionCheck_(!gate.warning && !gate.isLate, gate.warning ||
+        'Completion was after the deadline for ' + (metric.displayName || metric.metricID) +
+        ' on ' + getEffectiveDayKey_(occurred, extension) + '. Nothing was saved. Choose an individual metric to log it separately.');
     }
     return occurred;
   }
   correctionCheck_(tuple.length === 2, 'Enter a value for ' + metric.metricID + '.');
   var value = validateMetricValueForRecord_(type, tuple[1]);
-  correctionCheck_(value.ok && value.value !== '', value.error || 'Use Remove to clear a value.');
+  correctionCheck_(value.ok && value.value !== '', value.error || 'Use Erase to clear a value.');
   if (type === 'text') {
     correctionCheck_(!/^\s*=/.test(value.value), 'Text cannot start with a formula.');
   }

@@ -24,7 +24,7 @@ An NFC tag is an automation trigger. Create a shortcut that supplies the input b
 
 ## Home Screen, widgets, and Siri
 
-Add **OpenHabits** for the full menu. Use the [Logger Template](../shortcut-actions/Logger%20Template.md) or the small shortcut from step 2 for a specific item. For one icon that toggles a timer and also accepts explicit start and stop commands, use the [optional timer template](timers.md#optional-native-timer-template). An item that asks for input still requires a person to answer.
+Add **OpenHabits** for the full menu. Use the [Home Screen logger](../shortcut-actions/Logger%20Template.md) or the small shortcut from step 2 for a specific item. For one icon that toggles a timer and also accepts explicit start and stop commands, use the [optional timer template](timers.md#optional-native-timer-template). An item that asks for input still requires a person to answer.
 
 ## Other automations
 

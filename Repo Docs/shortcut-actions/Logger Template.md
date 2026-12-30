@@ -1,27 +1,14 @@
-# Logger Template
+# Make a Home Screen logger
 
-Use this optional four-action shortcut for a Home Screen icon, widget, Siri phrase or automation. Duplicate it, rename the copy and change only the first **Text** action. Find the **Menu Item ID** in the item's **Advanced** section under **Logger Menu**. The starter configuration uses `water` for the glass-of-water group. Hidden items also work.
+Create a shortcut on your iPhone or Mac. In the Config Editor, open **Advanced → Trigger a menu item from a custom shortcut**, select the menu item and copy its command. For the starter water group, the shortcut needs two actions.
 
-| # | Action | Input or setting | Output |
-| --- | --- | --- | --- |
-| 1 | Text | `water` or your own Menu Item ID | `LoggerMenuID` |
-| 2 | Text | `OpenHabits` | `Receiver` |
-| 3 | Dictionary | Text `action` = `log`, Text `id` = the `LoggerMenuID` variable | `LogRequest` |
-| 4 | Run Shortcut | `Receiver` with `LogRequest` as text. Turn off Show When Run. | |
+| # | Action | Input or setting |
+| --- | --- | --- |
+| 1 | Text | `{"action":"log","id":"water"}` or the command you copied |
+| 2 | Run Shortcut | Choose **OpenHabits** and pass the **Text** from step 1 as input |
 
-After installing and syncing [OpenHabits](OpenHabits.md), tap the icon. If all values are known, the shortcut sends the synced batch directly. If the group asks for input, fill out the Scriptable form and choose **Save**. Cancel leaves the whole group unchanged. For a single icon that starts and stops a timer use [Toggle Timer Template](Toggle%20Timer%20Template.md).
+Name the shortcut, choose an icon and use **Add to Home Screen**. Duplicate it and edit the first action for other items. The ID comes from the menu item's **Advanced** section in **Logger Menu**. Hidden items work too.
 
-## Build on a Mac
+After installing and syncing [OpenHabits](OpenHabits.md), tap the icon. A group with only timestamps, completions or fixed values goes straight to native recording. When a value is needed, the Scriptable form opens. Choose **Save** to send the whole group or **Cancel** to leave it unchanged.
 
-From the repository root, replace `water` with the ID you want. Keep the signed file private. It may include contact information.
-
-```sh
-build="$(mktemp -d)"
-mkdir "$build/source"
-python3 -B tools/build_shortcut.py --logger-id water "$build/source/Logger Template.shortcut"
-plutil -lint "$build/source/Logger Template.shortcut"
-shortcuts sign --mode people-who-know-me --input "$build/source/Logger Template.shortcut" --output "$build/Logger Template.shortcut"
-open "$build/Logger Template.shortcut"
-```
-
-For a separate test receiver, build with `--test --logger-id water` after installing **OpenHabits Test**. A saved test recording still goes to the connected Sheet. An existing [metric-array shortcut](Metric%28s%29%20Logger%20Template.md) can keep its name, icon and custom actions.
+For a fixed array of metric IDs see [the metric logger example](Metric%28s%29%20Logger%20Template.md). For one icon that starts and stops a timer, use [Toggle Timer Template](Toggle%20Timer%20Template.md).

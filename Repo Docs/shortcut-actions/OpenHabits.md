@@ -124,7 +124,7 @@ Each row corresponds to one serialized action including **End If**. Names in bac
 
 ## Home Screen icons
 
-Use [Logger Template](Logger%20Template.md) for a fixed log or a form. Direct fixed logs start the native request without opening the menu.
+Use the [Home Screen logger](Logger%20Template.md) for a fixed log or a form. Direct fixed logs start the native request without opening the menu.
 
 ## Timer behavior
 

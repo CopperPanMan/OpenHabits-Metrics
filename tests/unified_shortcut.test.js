@@ -108,7 +108,7 @@ test('partial batch preserves completionScope and timer acknowledgement after fa
 });
 function generate(test, template=false) {
   return JSON.parse(execFileSync('python3',['-B','-c',
-    'import json,tools.build_shortcut as b; print(json.dumps(b.workflow('+ (test?'True':'False')+(template==='logger'?', logger_id="glass"':template?', "work"':'')+')))'],
+    'import json,tools.build_shortcut as b; print(json.dumps(b.workflow('+ (test?'True':'False')+(template?', "work"':'')+')))'],
     {cwd:path.join(__dirname,'..'),encoding:'utf8'}));
 }
 for(const testing of [false,true])test('generated native workflow has valid bindings and self-contained bootstrap, test='+testing,async()=>{
@@ -263,7 +263,6 @@ test('generated workflow routes setup, foreground, sync, logging and hooks witho
       }
       outputs.set(p.UUID,value);
     }
-    if (flow.at(-1).WFWorkflowActionIdentifier.endsWith('runworkflow')) return {effects};
     assert.fail('missing output');
   }
   const setup = await run('');
@@ -287,14 +286,7 @@ test('generated workflow routes setup, foreground, sync, logging and hooks witho
   assert.equal(f.get('water'),2);
   assert.deepEqual((await run('{"action":"log","id":"glass","vibrate":true}')).effects,
     ['vibrate','record_metric_iOS','cleanup','update_metric_notion']);
-  const logger=generate(false,'logger').WFWorkflowActions;
-  assert.deepEqual(logger.map(a=>a.WFWorkflowActionIdentifier.split('.').at(-1)),
-    ['gettext','gettext','dictionary','runworkflow']);
-  const guideRows=src('Repo Docs/shortcut-actions/Logger Template.md').match(/^\| \d+ \|/gm);
-  assert.equal(guideRows.length,logger.length);
-  const icon=await run('',logger);
-  assert.deepEqual(icon.effects,['record_metric_iOS','cleanup','update_metric_notion']);
-  assert.equal(f.get('water'),4);
+  assert.equal(f.get('water'),3);
   const menu=d.files['lockoutCache.json'].loggerMenu;
   menu.metrics.push({metricID:'work_time',dataType:'duration'});
   const work={id:'work', action:'timer',metricID:'work_time',onStart:'Start focus',onStop:'Stop focus',hidden:true};

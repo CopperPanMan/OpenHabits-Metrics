@@ -56,13 +56,9 @@ def fields(items):
         for k, v in items.items()]}}
 
 
-def workflow(test=False, timer_id=None, allowed=False, locked=False, logger_id=None):
+def workflow(test=False, timer_id=None, allowed=False, locked=False):
     name = "OpenHabits Test" if test else "OpenHabits"
     workflow_name = name if timer_id is None else "Toggle Timer Template" + (" Test" if test else "")
-    if logger_id is not None:
-        if timer_id is not None or allowed or locked or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", logger_id):
-            raise ValueError("Choose one valid logger menu item ID")
-        workflow_name = "Logger Template" + (" Test" if test else "")
     if allowed or locked:
         if test or timer_id is not None or (allowed and locked):
             raise ValueError("Build Locked or Allowed separately for the installed OpenHabits Runtime")
@@ -299,13 +295,6 @@ def workflow(test=False, timer_id=None, allowed=False, locked=False, logger_id=N
         end()
         return finish()
 
-    if logger_id is not None:
-        item = text("LoggerMenuID", logger_id)
-        receiver = text("Receiver", name)
-        payload = add("dictionary", "LogRequest", WFItems=fields(dict(action="log", id=item)))
-        call(receiver, payload)
-        return finish()
-
     if timer_id is not None:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", timer_id):
             raise ValueError("Choose a valid timer menu item ID")
@@ -391,10 +380,9 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path, help="Unsigned source .shortcut file")
     parser.add_argument("--test", action="store_true", help="Use a separate test launcher and scripts")
     parser.add_argument("--timer-id", help="Build the optional Toggle Timer Template for this menu item ID")
-    parser.add_argument("--logger-id", help="Build the optional Logger Template for this menu item ID")
     parser.add_argument("--allowed", action="store_true", help="Build the optional Allowed shortcut")
     parser.add_argument("--locked", action="store_true", help="Build the optional Locked shortcut")
     args = parser.parse_args()
-    result = workflow(args.test, args.timer_id, args.allowed, args.locked, args.logger_id)
+    result = workflow(args.test, args.timer_id, args.allowed, args.locked)
     args.output.write_bytes(plistlib.dumps(result, fmt=plistlib.FMT_BINARY))
     print(f'Built {len(result["WFWorkflowActions"])} action records in {args.output}')
