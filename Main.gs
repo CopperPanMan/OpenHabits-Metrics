@@ -3574,7 +3574,7 @@ function getTrackingSheet_() {
 
   var spreadsheet = resolvedSpreadsheetID
     ? SpreadsheetApp.openById(resolvedSpreadsheetID)
-    : SpreadsheetApp.getActiveSpreadsheet();
+    : (typeof openHabitsSpreadsheet_ === 'function' ? openHabitsSpreadsheet_() : SpreadsheetApp.getActiveSpreadsheet());
   if (!spreadsheet) {
     throw new Error('No bound spreadsheet is available. Set the optional spreadsheet ID script property for a standalone Apps Script deployment.');
   }

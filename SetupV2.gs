@@ -8,6 +8,7 @@
 var OPENHABITS_CONFIG_SHEET = '_OpenHabits Config';
 var OPENHABITS_CONFIG_SCHEMA = 2;
 var OPENHABITS_CONFIG_CACHE_KEY = 'openhabits-config-v2';
+var OPENHABITS_BOUND_ID_KEY = 'OPENHABITS_BOUND_SPREADSHEET_ID';
 var OPENHABITS_CONFIG_EDITOR_URL = 'https://copperpanman.github.io/OpenHabits-Metrics/';
 var OPENHABITS_AUTO_OPEN_PROPERTY = 'openhabits-auto-open';
 
@@ -147,15 +148,31 @@ function openHabitsPlanReconciliation_(config, existingRows) {
   return { ok: duplicates.length === 0, required: required, missing: missing, duplicates: duplicates, retainedUnreferenced: unused };
 }
 
-function openHabitsSpreadsheet_() {
+// Only Sheet UI entry points register the actual container. A copied project
+// can repair a stale automatic binding without changing a manual override.
+function openHabitsRegisterBoundSheet_() {
   var active = SpreadsheetApp.getActiveSpreadsheet();
+  if (!active) return;
+  var id = active.getId();
+  var properties = PropertiesService.getScriptProperties();
+  if (id && properties.getProperty(OPENHABITS_BOUND_ID_KEY) !== id) {
+    properties.setProperty(OPENHABITS_BOUND_ID_KEY, id);
+    CacheService.getScriptCache().remove(OPENHABITS_CONFIG_CACHE_KEY);
+  }
+}
+
+function openHabitsSpreadsheet_() {
+  var active;
+  try { active = SpreadsheetApp.getActiveSpreadsheet(); }
+  catch (error) { /* The deployed web app has no active document. */ }
   if (active) return active;
   var properties = PropertiesService.getScriptProperties();
   var propertyName = getCodeBackedAppConfig().scriptProperties.spreadsheetId;
   var id = properties.getProperty(propertyName);
   if (!id && propertyName !== 'spreadsheetId') id = properties.getProperty('spreadsheetId');
+  if (!id) id = properties.getProperty(OPENHABITS_BOUND_ID_KEY);
   if (!id) {
-    throw new Error('No bound spreadsheet is available. Set the optional spreadsheet ID script property for a standalone Apps Script deployment.');
+    throw new Error('Open OpenHabits from the Sheet menu once to connect this copy. For a standalone deployment, set the spreadsheet ID script property.');
   }
   return SpreadsheetApp.openById(id);
 }
@@ -371,6 +388,9 @@ function onOpen() {
     .addItem('Open OpenHabits', 'openHabitsShowLauncher');
   if (typeof openHabitsCorrectSelection === 'function') menu.addItem('Correct Recording', 'openHabitsCorrectSelection');
   menu.addToUi();
+  // The sidebar may be disabled or need authorization. Register separately.
+  try { openHabitsRegisterBoundSheet_(); }
+  catch (error) { console.warn('Open OpenHabits from the Sheet menu to finish connecting this copy.'); }
   // A restricted simple trigger can add a menu but lack the permission to
   // show a sidebar. Keep the manual action available for authorization.
   if (openHabitsShouldAutoOpen_()) {
@@ -381,6 +401,7 @@ function onOpen() {
 
 function openHabitsInclude_(filename) { return HtmlService.createHtmlOutputFromFile(filename).getContent(); }
 function openHabitsShowLauncher() {
+  openHabitsRegisterBoundSheet_();
   var template = HtmlService.createTemplateFromFile('SetupV2Launcher');
   template.editorUrl = OPENHABITS_CONFIG_EDITOR_URL;
   SpreadsheetApp.getUi().showSidebar(template.evaluate().setTitle('OpenHabits'));
